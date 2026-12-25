@@ -364,7 +364,7 @@ static void test_nfm(void)
     size_t got = run(&rx, lr, n, L, NULL);
     double sinad, a = tone_fit(L + 4000, got - 4000, 1000, &sinad);
     double lvl = rx_take_level_db(&rx);
-    CHECK(fabs(a - 0.3) < 0.03, "1 kHz at 3 kHz deviation -> %.3f (expect ~0.30)", a);
+    CHECK(fabs(a - 0.455) < 0.04, "1 kHz at 3 kHz deviation, 6 kHz passband -> %.3f (expect ~0.45: +3.6 dB for narrower channels)", a);
     CHECK(sinad > 30, "SINAD %.1f dB", sinad);
     CHECK(fabs(lvl + 20) < 1.0, "S-meter %.2f dBFS (carrier -20 dBFS)", lvl);
     free(lr);

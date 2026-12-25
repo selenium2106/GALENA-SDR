@@ -139,7 +139,11 @@ void rx_design_mode(rx_modecfg_t *m, rx_mode_t mode, float lo, float hi)
         double w = 2.0 * M_PI * 1000.0 / RX_FS_OUT;
         double h1k = (1.0 - a) / sqrt(1.0 - 2.0 * a * cos(w) + a * a);
         m->deemph_a = (float)a;
-        m->out_gain = (float)(0.5 / h1k);
+        /* the level is set for 5 kHz deviation (wide channels, 25 kHz). Walkie-talkies on 12.5 kHz channels
+         * deviate 2.5 kHz at most, which came out 6 dB low. The passband tells which kind of channel it is: a narrow one
+         * (4 kHz) gets the level of 2.5 kHz deviation, a wide one (8 kHz) stays as it was. */
+        float dev = clampf(hi * 0.55f, 2500.0f, 5000.0f);
+        m->out_gain = (float)(0.5 / h1k) * (5000.0f / dev);
         break;
     }
     case RX_MODE_WFM: default:

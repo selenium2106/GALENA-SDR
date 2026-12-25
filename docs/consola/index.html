@@ -31,14 +31,17 @@
 <div id="aviso">Este navegador no permite el puerto serie. Abre esta página con Google Chrome o Microsoft Edge en un ordenador (no funciona en el móvil ni en Firefox).</div>
 <pre id="log">1. Enciende la radio y conéctala por USB.
 2. Pulsa "Conectar" y elige el dispositivo (Malahit / GALENA) en la ventana que aparece.
-3. Para ver el arranque completo: con la consola conectada, apaga y enciende la radio (o reiníciala).
+3. Para ver el arranque completo: con la consola conectada, apaga la radio y vuelve a encenderla. La página espera hasta 60 s a que reaparezca y se reconecta sola, y muestra el arranque desde el principio.
 4. Cuando termine, pulsa "Guardar log" y envía el archivo .txt.
 </pre>
 <form id="envio"><input id="cmd" placeholder="Comando (por ejemplo: status) y Enter" autocomplete="off" disabled><button id="enviar" disabled>Enviar</button></form>
 <script>
 const $=id=>document.getElementById(id);
 const log=$("log"), estado=$("estado");
-let port=null, reader=null, writer=null, leyendo=false, texto="";
+const ESPERA_MS=60000;
+let port=null, reader=null, writer=null, texto="";
+let quiere=false;          // el usuario quiere estar conectado (reconecta solo tras un reinicio)
+let sesionId=0;
 
 if(!("serial" in navigator)){ $("aviso").style.display="block"; $("conectar").disabled=true; }
 
@@ -48,21 +51,23 @@ function agregar(s){
   log.textContent=texto;
   log.scrollTop=log.scrollHeight;
 }
-function ui(on){
-  $("conectar").textContent=on?"Desconectar":"Conectar";
+function ui(on,msg){
+  $("conectar").textContent=(on||quiere)?"Desconectar":"Conectar";
   $("cmd").disabled=!on; $("enviar").disabled=!on;
-  estado.textContent=on?"Conectado":"Desconectado";
+  estado.textContent=msg||(on?"Conectado":"Desconectado");
 }
-async function conectar(){
+const dormir=ms=>new Promise(r=>setTimeout(r,ms));
+
+async function abrir(p){
+  await p.open({baudRate:115200});
+  port=p; writer=p.writable.getWriter();
+  ui(true);
+  agregar("\n--- conectado "+new Date().toLocaleTimeString()+" ---\n");
+}
+async function leer(){
+  const dec=new TextDecoder();
   try{
-    port=await navigator.serial.requestPort();
-    await port.open({baudRate:115200});
-    ui(true);
-    agregar("\n--- conectado ---\n");
-    writer=port.writable.getWriter();
-    leyendo=true;
-    const dec=new TextDecoder();
-    while(port.readable && leyendo){
+    while(port && port.readable){
       reader=port.readable.getReader();
       try{
         for(;;){
@@ -70,24 +75,65 @@ async function conectar(){
           if(done) break;
           if(value) agregar(dec.decode(value,{stream:true}).replace(/\r(?!\n)/g,"\n"));
         }
-      }catch(e){ agregar("\n--- error de lectura: "+e.message+" ---\n"); }
-      finally{ reader.releaseLock(); }
+      }finally{ reader.releaseLock(); reader=null; }
       break;
     }
-  }catch(e){
-    if(e.name!=="NotFoundError") agregar("\n--- no se pudo conectar: "+e.message+" ---\n");
-  }
-  await cerrar();
+  }catch(e){ /* el dispositivo desapareció (reinicio): normal */ }
 }
-async function cerrar(){
-  leyendo=false;
+async function soltar(){
   try{ if(reader) await reader.cancel(); }catch(e){}
-  try{ if(writer){ writer.releaseLock(); writer=null; } }catch(e){}
+  try{ if(writer){ writer.releaseLock(); } }catch(e){}
+  writer=null;
   try{ if(port) await port.close(); }catch(e){}
-  port=null; ui(false);
-  agregar("\n--- desconectado ---\n");
+  port=null;
 }
-$("conectar").onclick=()=>{ port? cerrar() : conectar(); };
+// Busca un puerto ya autorizado (la radio reaparece tras reiniciar) y lo abre.
+async function buscarPuerto(info){
+  const lista=await navigator.serial.getPorts();
+  let c=lista.find(p=>{ const i=p.getInfo(); return info && i.usbVendorId===info.usbVendorId && i.usbProductId===info.usbProductId; });
+  return c||lista[0]||null;
+}
+async function bucle(primero){
+  const mi=++sesionId;
+  let info=null, p=primero;
+  while(quiere && mi===sesionId){
+    if(p){
+      try{
+        info=p.getInfo();
+        await abrir(p);
+        await leer();
+      }catch(e){
+        if(!(e&&/already open|InvalidState/i.test(e.message||""))) agregar("\n--- "+(e.message||e)+" ---\n");
+      }
+      await soltar();
+      if(!quiere||mi!==sesionId) break;
+      agregar("\n--- radio desconectada; esperando que vuelva (hasta 60 s) ---\n");
+    }
+    // espera hasta 60 s a que reaparezca
+    const t0=Date.now(); p=null;
+    while(quiere && mi===sesionId && Date.now()-t0<ESPERA_MS){
+      const q=Math.ceil((ESPERA_MS-(Date.now()-t0))/1000);
+      ui(false,"Esperando la radio... "+q+" s");
+      try{ p=await buscarPuerto(info); }catch(e){ p=null; }
+      if(p) break;
+      await dormir(300);
+    }
+    if(!p && quiere && mi===sesionId){
+      agregar("\n--- no volvió en 60 s; pulsa Conectar para reintentar ---\n");
+      quiere=false; break;
+    }
+    if(p) await dormir(150);      // deja que el sistema termine de registrar el puerto
+  }
+  if(mi===sesionId){ quiere=false; ui(false); }
+}
+$("conectar").onclick=async()=>{
+  if(quiere||port){ quiere=false; sesionId++; await soltar(); ui(false); agregar("\n--- desconectado ---\n"); return; }
+  try{
+    const p=await navigator.serial.requestPort();
+    quiere=true; ui(false,"Conectando...");
+    bucle(p);
+  }catch(e){ if(e.name!=="NotFoundError") agregar("\n--- no se pudo conectar: "+e.message+" ---\n"); }
+};
 $("envio").onsubmit=async ev=>{
   ev.preventDefault();
   const c=$("cmd").value; if(!c||!writer) return;
@@ -103,7 +149,6 @@ $("guardar").onclick=()=>{
   a.href=URL.createObjectURL(new Blob([texto],{type:"text/plain"}));
   a.download=nombre; a.click(); URL.revokeObjectURL(a.href);
 };
-if("serial" in navigator) navigator.serial.addEventListener("disconnect",()=>{ if(port) cerrar(); });
 </script>
 </body>
 </html>
