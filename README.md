@@ -235,7 +235,7 @@ El USB de la radio se identifica como `Galena_SDR` (las versiones anteriores usa
 
 ## Consola USB
 
-La radio ofrece un puerto serie por USB (CDC) con comandos de texto. Escribe `help` para ver la lista. Algunos ejemplos:
+La radio ofrece un puerto serie por USB (CDC) con comandos de texto. Escribe `help` para ver la lista. Sin instalar nada, puedes verla desde Chrome o Edge con la [consola web](https://selenium2106.github.io/GALENA-SDR/consola/) (necesita activar GitHub Pages, ver `docs/consola/index.html`). Algunos ejemplos:
 
 | Comando | Para qué sirve |
 |---|---|
