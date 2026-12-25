@@ -2,6 +2,12 @@
 
 Las versiones menores suben el último número (0.5.1, 0.5.2). Los cambios importantes suben el número del medio.
 
+## 0.5.2: rango de la batería
+
+- El indicador de batería usa ahora una recta de 3,40 V (0 %) a 4,25 V (100 %). Antes, con 3,80 V la radio marcaba 40 % y avisaba de batería baja demasiado pronto; ahora marca 47 %.
+- Los avisos de batería baja (15 % y 5 %) quedan en 3,53 V y 3,44 V.
+- Con la carga terminada el indicador marca 100 %.
+
 ## 0.5.1: lectura de la batería estable con la CPU lenta
 
 - **Arreglo:** con la CPU a 1/2 o 1/4 el voltaje de la batería saltaba y el icono pasaba de "cargando" a "descargada". El audio ocupaba tanto tiempo que la espera de 10 ms de la lectura del ADC se vencía y la siguiente lectura devolvía el valor de otro canal (la batería leía las perillas y al revés). La espera ahora es de 100 ms y se limpia cualquier resultado pendiente antes de cada lectura.

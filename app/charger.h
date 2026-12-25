@@ -31,6 +31,6 @@ uint32_t charger_update(charger_t *c, uint32_t mv, bool usb_host, uint32_t now_m
 
 /* the voltage to turn into a percentage: while charging the terminal voltage is above the
  * cell's open-circuit value (charge current through its resistance), so take ~60 mV off;
- * full: 4200 */
+ * full: 4250 (the gauge's 100 %) */
 uint32_t charger_gauge_mv(const charger_t *c);
 #endif

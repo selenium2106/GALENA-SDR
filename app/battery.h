@@ -1,12 +1,11 @@
 /* battery.h — single-cell Li-ion state of charge from its voltage.
  * A voltage gauge: it does not depend on the cell's capacity (2000 or 2600 mAh read
- * the same), only on the cell chemistry (Li-ion / Li-polymer, 4.2 V full). */
+ * the same), only on the two end voltages. */
 #ifndef BATTERY_H
 #define BATTERY_H
 #include <stdint.h>
 
-/* 0..100 % from the cell voltage in mV (typical Li-ion open-circuit curve,
- * linear between the table points; below 3.27 V = 0, above 4.20 V = 100). */
+/* 0..100 % from the cell voltage in mV: a straight line, 3.40 V = 0 % and 4.25 V = 100 %. */
 int batt_pct_from_mv(uint32_t mv);
 
 /* Smoothing of the 5 s readings: the audio load makes the voltage move by tens of
