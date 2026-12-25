@@ -1,6 +1,12 @@
 # Cambios
 
-Las versiones menores suben el último número (0.5.2, 0.5.3). Los cambios importantes suben el número del medio.
+Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
+
+## 0.5.4: compresor de voz para NFM y velocidad del panorama
+
+- **VOICE COMP** (menú AUDIO, última casilla): compresor de voz antes del AGC, solo en NFM (walkie-talkies). El AGC fija el pico de la señal, y la voz tiene picos 12 a 15 dB por encima de su nivel medio, así que quedaba baja aunque la portadora fuera excelente. El compresor baja las sílabas fuertes y recorta los picos; el AGC sube después todo. OFF, LOW, MID (por defecto) y HIGH. En pruebas en el PC con voz sintética sube el nivel medio unos 1,5 dB (LOW), 2 dB (MID) y 3 dB (HIGH) con el mismo pico; no cambia el ruido por debajo del umbral. Un valor alto distorsiona algo más.
+- **Pan rate:** nuevo ajuste en HARD para elegir la velocidad del panorama en modo NORMAL: AUTO (20 fps, como antes), 10, 15, 20 o 30 fps. ECO y MAX ECO siguen más lentos. La cascada conserva su velocidad de caída con cualquier valor. Con 30 fps la pantalla puede ir justa; la línea `stat:` de la consola muestra los fotogramas dibujados y lo que tarda cada dibujado.
+- Sin probar en la radio. Si la voz suena rara con MID, pásalo a LOW u OFF y cuéntalo en un issue.
 
 ## 0.5.3: relé de antena, EMI bus, DC reject y gamma de la cascada
 

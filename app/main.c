@@ -347,6 +347,7 @@ static void apply_audio(void)
     c.agc_lim_db = 20.0f * log10f(s_set.agc_lim / 100.0f);
     c.agc_gain_db = s_set.agc_gain;
     c.manual_gain_db = (float)s_set.man_gain;
+    c.voice_comp = s_set.mode == DM_NFM ? s_set.voice_comp : 0;      /* walkie-talkie voice: NFM only */
     c.eq = s_set.mode == DM_WFM ? (ap_eq_preset_t)s_set.eq_type : AP_EQ_OFF;
     c.sql_on = s_set.sql_on;
     /* SQL threshold 0..100 on the S-meter scale (-127..-33 dBm) -> passband dBFS */
@@ -1193,7 +1194,7 @@ static void apply_settings(void)
     }
     if (CH(nr_on) || CH(nr_thresh) || CH(nr_model) || CH(nr_mix) || CH(anf_mode) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(man_gain) || CH(eq_type) || CH(sql_on) ||
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
-        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
+        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp) || CH(voice_comp))
         apply_audio();
     else if (CH(freq_hz) && s_set.lna_gr && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))
         apply_audio();                                /* squelch threshold follows the S-meter band */
@@ -1873,7 +1874,7 @@ int main(void)
             if (s_set.decoder != DEC_RTTY) {
                 /* the trace moves with every panorama frame (20 fps in NORMAL power); the waterfall adds a row every
                  * WTF delay + 1 steps of 100 ms, as before the panorama went from 10 to 20 fps */
-                const uint32_t per_row = (s_set.wtf_delay + 1u) * (s_pan_ms <= 50u ? 2u : 1u);
+                const uint32_t per_row = (s_set.wtf_delay + 1u) * ((100u + s_pan_ms / 2u) / s_pan_ms);
                 const bool row = ++wf_skip >= per_row;
                 if (row) wf_skip = 0;
                 spec_push_ex(&s_spec, cols, row);
@@ -1885,7 +1886,8 @@ int main(void)
         /* panorama request: 10 fps; ECO 5 fps, MAX ECO 2.5 fps; none while the screen is dimmed (nobody is looking) */
         /* EMI reduction: with nobody touching the radio (2 s) the panorama is asked for, and the screen redrawn, less often */
         const bool emi_idle = s_set.emi_mode && (int32_t)(now_ms - last_activity) >= 2000;
-        uint32_t spec_ms = s_pm_eff == 2 ? 400u : s_pm_eff == 1 ? 200u : 50u;      /* NORMAL: 20 fps (was 10) */
+        static const uint8_t pan_ms_tab[5] = { 50, 100, 66, 50, 33 };          /* AUTO / 10 / 15 / 20 / 30 fps */
+        uint32_t spec_ms = s_pm_eff == 2 ? 400u : s_pm_eff == 1 ? 200u : pan_ms_tab[s_set.pan_fps > 4 ? 0 : s_set.pan_fps];
         if (emi_idle) { const uint32_t e = s_set.emi_mode == 2 ? 1000u : 400u; if (e > spec_ms) spec_ms = e; }
         s_pan_ms = spec_ms;
         if (now_ms - last_spec >= spec_ms) {

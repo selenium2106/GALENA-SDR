@@ -623,6 +623,42 @@ static void test_stereo(void)
     CHECK(l2[999] == r2[999], "1000-sample block: L != R for mono input");
 }
 
+static void test_voice_comp(void)
+{
+    printf("Speech compressor (walkie voice level)\n");
+    double rms[4] = {0}, pk[4] = {0};
+    for (int amount = 0; amount <= 3; ++amount) {
+        static audio_proc_t ap;
+        CHECK(audio_proc_init(&ap) == 0, "audio_proc_init");
+        ap_config_t c; ap_config_default(&c);
+        c.bw_hz = 2800; c.agc_mode = AP_AGC_MEDIUM; c.agc_lim_db = -3; c.agc_gain_db = 60; c.voice_comp = amount;
+        audio_proc_config(&ap, &c);
+        enum { N = 6 * AP_FS };
+        static float x[N];
+        /* voiced speech: 20 harmonics of 120 Hz with aligned phases (peaky, crest about 10 dB), in syllables: 250 ms loud
+         * (0.10 mean level) and 150 ms weak (0.012), repeated */
+        for (int i = 0; i < N; ++i) {
+            const int ph = i % (AP_FS * 4 / 10);
+            const double a = ph < AP_FS / 4 ? 0.10 : 0.012;
+            double v = 0;
+            for (int h = 1; h <= 20; ++h) v += cos(2.0 * M_PI * 120.0 * h * i / AP_FS) / h;
+            x[i] = (float)(a * v);
+        }
+        for (int i = 0; i < N; i += 205) audio_proc_run(&ap, x + i, (size_t)(N - i < 205 ? N - i : 205), -60.0f);
+        double e = 0, m = 0;
+        for (int i = N - 2 * AP_FS; i < N; ++i) { e += x[i] * x[i]; if (fabsf(x[i]) > m) m = fabsf(x[i]); }
+        rms[amount] = sqrt(e / (2 * AP_FS)); pk[amount] = m;
+        printf("  amount %d: peak %.3f, rms %.3f (%.1f dBFS)\n", amount, pk[amount], rms[amount], 20 * log10(rms[amount]));
+        CHECK(pk[amount] <= 1.0, "output must not clip");
+    }
+    CHECK(rms[2] > 1.25 * rms[0], "MID compressor should raise the average voice level by >= 2 dB (%.3f vs %.3f)", rms[2], rms[0]);
+    CHECK(rms[3] >= rms[2] && rms[2] >= rms[1] && rms[1] >= rms[0], "more compression, more level");
+    /* off = bit-exact bypass */
+    float env = 0.3f, gain = 0.5f, y[4] = { 0.1f, -0.2f, 0.3f, -0.4f };
+    ap_voice_comp(&env, &gain, 0, y, 4);
+    CHECK(y[0] == 0.1f && y[3] == -0.4f && gain == 1.0f, "amount 0 must leave the audio untouched");
+}
+
 int main(void)
 {
     test_agc();
@@ -631,6 +667,7 @@ int main(void)
     test_squelch();
     test_eq();
     test_chain();
+    test_voice_comp();
     test_stereo();
     report_cost();
     printf(g_fail ? "test_audio_proc: %d FAILED\n" : "test_audio_proc: all passed\n", g_fail);

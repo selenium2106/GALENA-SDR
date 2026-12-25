@@ -339,6 +339,7 @@ void ap_config_default(ap_config_t *c)
 int audio_proc_init(audio_proc_t *ap)
 {
     memset(ap, 0, sizeof *ap);
+    ap->vc_gain = 1.0f;
     if (ap_nr_init(&ap->nr) != 0) return -1;
     ap_agc_init(&ap->agc);
     ap_anf_init(&ap->anf);
@@ -423,6 +424,35 @@ static void noise_stage(audio_proc_t *ap, float *x, size_t n)
     }
 }
 
+/* Speech compressor. A peak AGC alone leaves a voice quiet: speech peaks 12 to 15 dB above its average, the AGC fixes the
+ * PEAK, so the average stays low. Two steps before the AGC:
+ *   1. level follower on the mean |x| (4 ms up, 150 ms down) and a gain that takes loud syllables down (ratio 2, 3 or 5);
+ *   2. a soft clipper that trims the pitch peaks to a few times that mean level (crest factor down by about 4 to 6 dB).
+ * The AGC after it then raises the result, so the whole voice comes out louder at the same peak. Below the threshold
+ * nothing changes, so the noise between words is not boosted here. */
+void ap_voice_comp(float *env, float *gain, int amount, float *x, size_t n)
+{
+    if (amount <= 0) { *env = 0.0f; *gain = 1.0f; return; }
+    if (amount > 3) amount = 3;
+    static const float THR[4]  = { 1.0f, 0.050f, 0.030f, 0.015f };    /* knee, on the mean |x| (full scale = 1) */
+    static const float EXPO[4] = { 0.0f, -0.50f, -0.67f, -0.80f };    /* gain = (env/thr)^EXPO: ratio 2, 3, 5 */
+    static const float CLIP[4] = { 0.0f, 2.0f, 1.5f, 1.1f };          /* soft-clip level, times the compressed mean level */
+    const float thr = THR[amount], ex = EXPO[amount], kc = CLIP[amount];
+    const float atk = 1.0f - expf(-1.0f / (0.004f * 16000.0f)), rel = 1.0f - expf(-1.0f / (0.150f * 16000.0f));
+    float e = *env, g = *gain;
+    for (size_t i = 0; i < n; ++i) {
+        const float a = fabsf(x[i]);
+        e += (a > e ? atk : rel) * (a - e);
+        const float want = e > thr ? powf(e / thr, ex) : 1.0f;
+        g += (want < g ? 0.02f : 0.002f) * (want - g);                 /* gain falls fast, comes back slowly */
+        float y = x[i] * g;
+        const float lim = kc * (e * g > thr ? e * g : thr);            /* never clip below the knee: quiet speech stays clean */
+        y = lim * tanhf(y / lim);
+        x[i] = y;
+    }
+    *env = e; *gain = g;
+}
+
 void audio_proc_run(audio_proc_t *ap, float *x, size_t n, float level_db)
 {
     const ap_config_t *c = &ap->cfg;
@@ -432,6 +462,7 @@ void audio_proc_run(audio_proc_t *ap, float *x, size_t n, float level_db)
     ap->open = (!c->sql_on || ap->sq.sql_open) && (!c->asq_on || ap->sq.asq_open);
 
     noise_stage(ap, x, n);
+    ap_voice_comp(&ap->vc_env, &ap->vc_gain, c->voice_comp, x, n);
     ap_agc_process(&ap->agc, x, n);
     ap_eq_process(&ap->eq, x, n);
     ap_sq_gate(&ap->sq, ap->open, x, n);
