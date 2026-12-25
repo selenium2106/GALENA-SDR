@@ -372,6 +372,8 @@ static const tile_t T_HARD[] = {
     { "Overload",    T_ENUM,   1, F(ovl_manual), 0, 1, 1, OVLN, NULL, 0 },        /* AUTO: IF gain backs off while it clips; MANUAL: only RF GAIN */
     { "Batt warn",   T_TOGGLE, 1, F(batt_warn), 0, 1, 1, ONOFF, NULL, 0 },        /* blink + dim at 15 % / 5 % */
     { "CPU speed",   T_ENUM,   1, F(cpu_step), 0, 1, 1, CPUN, NULL, 0 },          /* MAX 480 MHz, 1/2 = 240: moves the clock spurs */
+    { "DC reject",   T_TOGGLE, 1, F(dc_reject), 0, 1, 1, ONOFF, NULL, 0 },        /* hides the tuner's DC spike in the spectrum and waterfall */
+    { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
 };
 static const tile_t T_AUDIO[] = {
     { "AGC MODE",    T_ENUM,   1, F(agc_mode), 0, AGC_COUNT - 1, 1, AGCN, NULL, 0 },
@@ -421,8 +423,6 @@ static const tile_t T_VISUAL[] = {
     { "Pan percent", T_INT,    1, F(pan_percent), 10, 90, 5, NULL, "", 0 },
     { "WTF delay",   T_INT,    1, F(wtf_delay), 0, 10, 1, NULL, "", 0 },
     { "WTF Gain",    T_INT,    1, F(wtf_gain), 0, 100, 5, NULL, "", 0 },
-    { "DC reject",   T_TOGGLE, 1, F(dc_reject), 0, 1, 1, ONOFF, NULL, 0 },        /* hides the tuner's DC spike in the spectrum and waterfall */
-    { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
     { "IF offset",   T_TOGGLE, 1, F(if_shift_on), 0, 1, 1, ONOFF, NULL, 0 },      /* ON: dial above the LO (black strip at the right); OFF: dial on the LO */
     { "IF off kHz",  T_INT,    1, F(if_shift_khz), 1, 40, 1, NULL, "kHz", 0 },
 };
