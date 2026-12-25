@@ -24,12 +24,14 @@ typedef struct {
     uint8_t peak_on, grid_on;         /* peak-hold line, background grid */
     float   peak_db[SPEC_W];
     float   wf_gain_db;               /* waterfall brightness offset (stock "WTF Gain") */
+    float   wf_gamma;                 /* waterfall contrast curve: level = x^gamma, 1.0 = linear ("WTF gamma" / 10) */
     /* trace panel colours (0xRRGGBB), set by the UI theme; spec_init() gives the stock look */
     gfx_color_t c_bg, c_grid, c_fill, c_top, c_band, c_mark;
 } spec_t;
 
 void spec_init(spec_t *s);
-void spec_push(spec_t *s, const float *col_db);
+void spec_push(spec_t *s, const float *col_db);                 /* trace + one waterfall row */
+void spec_push_ex(spec_t *s, const float *col_db, int add_row); /* trace always, waterfall row only when add_row */
 void spec_draw(spec_t *s, int x, int y, int h_spec, int h_wf);
 void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf);
 gfx_color_t spec_palette(uint8_t v);

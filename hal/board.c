@@ -59,6 +59,9 @@ void board_init(void)
     /* shift register: PD10/PD12/PD13 outputs, idle low (stock) */
     set(GPIOD, 10, 0); set(GPIOD, 12, 0); set(GPIOD, 13, 0);
     mode(GPIOD, 10, 1); mode(GPIOD, 12, 1); mode(GPIOD, 13, 1);
+    /* antenna relay coils PD8 (reset) / PD11 (set): outputs, idle low (stock 0x08009300) */
+    set(GPIOD, 8, 0); set(GPIOD, 11, 0);
+    mode(GPIOD, 8, 1); mode(GPIOD, 11, 1);
     /* band switch lines PE10..PE15, preamp PE0, speaker enable PE1 */
     for (uint32_t p = 10; p <= 15; ++p) mode(GPIOE, p, 1);
     set(GPIOE, 0, 0); mode(GPIOE, 0, 1);
@@ -123,6 +126,14 @@ void fe_bpf_lines(uint8_t v)
     GPIOE->BSRR = setm | (clr << 16);
 }
 void fe_preamp(bool on) { set(GPIOE, 0, on); }
+/* bistable antenna relay (stock 0x080093a8 / 0x080093dc): one coil high for 10 ms, the other low */
+void fe_ant_pulse(bool on)
+{
+    const uint32_t hi = on ? 11u : 8u, lo = on ? 8u : 11u;
+    set(GPIOD, lo, 0); set(GPIOD, hi, 1);
+    board_delay_ms(10);
+    set(GPIOD, hi, 0);
+}
 /* Power off as stock 1.10d does it (0x08009904): the MCU is not switched off by
  * releasing PC6 (that only drops the 3.3 V rail: the screen goes dark but the CPU
  * keeps running from the battery, bench 2026-12-14). Stock waits for the button

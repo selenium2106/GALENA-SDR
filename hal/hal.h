@@ -45,6 +45,7 @@ void     sai_dma_start(void);        /* stock order: DMA, then SAI B (slave), th
 /* ---- display + touch (hal/lcd_bus.c, hal/touch_i2c.c) ---- */
 void     lcd_bus_init(void);
 void     lcd_backlight(uint8_t percent);
+void     lcd_bus_set_slow(bool slow);       /* display SPI /4 (30 MHz) instead of /2 (60 MHz); call between frames */
 void     touch_bus_init(void);
 
 /* ---- input (hal/input.c) ---- */

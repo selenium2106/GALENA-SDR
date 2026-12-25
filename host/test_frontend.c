@@ -7,6 +7,8 @@ static uint8_t seq[64]; static int nseq;
 void fe_bpf_lines(uint8_t v) { (void)v; }
 void fe_sr_write(uint8_t b) { if (nseq < 64) seq[nseq++] = b; }
 void fe_preamp(bool on) { (void)on; }
+static int ant_pulses, ant_last = -1;
+void fe_ant_pulse(bool set) { ant_pulses++; ant_last = set; }
 void fe_delay_us(uint32_t us) { (void)us; }
 int main(void)
 {
@@ -31,6 +33,14 @@ int main(void)
         fe_set_attenuator_db(ATT[i].db);
         if (nseq != 22 || memcmp(seq, ATT[i].s, 22)) { printf("FAIL att %d dB sequence\n", ATT[i].db); fails++; }
     }
+    /* antenna relay: only up to 50 MHz does the Hi-Z choice count; pulses only on a change */
+    if (fe_ant_want(50000000u, 1) != 1 || fe_ant_want(50000001u, 1) != 0 || fe_ant_want(7000000u, 0) != 0) { printf("FAIL ant_want\n"); fails++; }
+    fe_set_antenna(7000000u, 1); fe_set_antenna(14000000u, 1);
+    if (ant_pulses != 1 || ant_last != 1) { printf("FAIL ant pulse 1 (%d)\n", ant_pulses); fails++; }
+    fe_set_antenna(100000000u, 1);
+    if (ant_pulses != 2 || ant_last != 0) { printf("FAIL ant pulse above 50 MHz\n"); fails++; }
+    fe_set_antenna(108000000u, 1);
+    if (ant_pulses != 2) { printf("FAIL ant repeated\n"); fails++; }
     printf(fails ? "FAILED\n" : "PASSED (front-end matches stock 1.10d)\n");
     return fails;
 }

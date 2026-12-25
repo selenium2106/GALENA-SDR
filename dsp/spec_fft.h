@@ -14,4 +14,7 @@ void  spec_fft_init(void);
 /* iq: SPEC_FFT_N stereo int16 frames as delivered by the SAI (L=Q, R=I). */
 void  spec_fft_columns(const int16_t *iq, int iq_swap, int q_invert, int zoom, float centre_hz, float *col_db);
 float spec_fft_hz_per_col(int zoom);
+/* DC reject: the tuner's own DC spike sits at 0 Hz of the I/Q band, i.e. at column 240 - centre_hz / Hz-per-column.
+ * Replaces the 5 columns around it with a straight line between the columns on each side. */
+void  spec_fft_dc_reject(float *col_db, int zoom, float centre_hz);
 #endif

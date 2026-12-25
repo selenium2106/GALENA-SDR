@@ -125,6 +125,9 @@ typedef struct {
     uint8_t  enc_filter;           /* encoder filter for worn encoders: 0 OFF, 1 LOW, 2 HIGH (see drivers/encoder.h). Default 1. */
     uint8_t  lrpt_chan;            /* Meteor LRPT picture: 0 = colour (APID 66/65/64 as R/G/B), 1..6 = one channel (APID 64..69) in grey. Default 0. */
     uint8_t  lrpt_qpsk;            /* 0 = OQPSK (Meteor-M N2-3 / N2-4, default), 1 = QPSK (the older Meteor-M N2) */
+    uint8_t  dc_reject;            /* spectrum: hide the tuner's DC spike (Malahit V5 "DC reject"); default 0 */
+    uint8_t  lcd_slow;             /* EMI bus (Malahit V5 "EMI Reduction"): 1 = display SPI at 30 MHz instead of 60 MHz, less bus noise in the receiver; default 0 */
+    uint8_t  wtf_gamma;            /* waterfall gamma x10 (Malahit V5 "WF GAMMA"): 5..20, default 10 = linear; below 10 brightens weak signals, above 10 darkens the noise */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */

@@ -2,7 +2,7 @@
 #include "frontend.h"
 
 static uint8_t s_sr;          /* shadow of the shift register (stock 0x20004070) */
-static int     s_bpf = -1, s_lf = -1, s_att = -1;
+static int     s_bpf = -1, s_lf = -1, s_att = -1, s_ant = -1;
 
 uint8_t fe_bpf_code(uint32_t f)
 {
@@ -13,6 +13,19 @@ uint8_t fe_bpf_code(uint32_t f)
     if (f <  250000000u) return 0x0b;   /* 001011 */
     if (f < 1000000000u) return 0x09;   /* 001001 */
     return 0x0a;                        /* 001010 */
+}
+
+uint8_t fe_ant_want(uint32_t f, uint8_t hiz)
+{
+    return (f <= 50000000u && hiz) ? 1u : 0u;      /* stock 0x0800e746: setting up to 50 MHz, else 50 ohm */
+}
+
+void fe_set_antenna(uint32_t f, uint8_t hiz)
+{
+    int want = fe_ant_want(f, hiz);
+    if (want == s_ant) return;
+    s_ant = want;
+    fe_ant_pulse(want != 0);
 }
 
 uint8_t fe_lf_code(uint32_t f)
