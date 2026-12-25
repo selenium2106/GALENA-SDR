@@ -420,6 +420,7 @@ static const tile_t T_VISUAL[] = {
     { "Pan percent", T_INT,    1, F(pan_percent), 10, 90, 5, NULL, "", 0 },
     { "WTF delay",   T_INT,    1, F(wtf_delay), 0, 10, 1, NULL, "", 0 },
     { "WTF Gain",    T_INT,    1, F(wtf_gain), 0, 100, 5, NULL, "", 0 },
+    { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
     { "IF offset",   T_TOGGLE, 1, F(if_shift_on), 0, 1, 1, ONOFF, NULL, 0 },      /* ON: dial above the LO (black strip at the right); OFF: dial on the LO */
     { "IF off kHz",  T_INT,    1, F(if_shift_khz), 1, 40, 1, NULL, "kHz", 0 },
 };

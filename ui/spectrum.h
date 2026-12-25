@@ -24,6 +24,7 @@ typedef struct {
     uint8_t peak_on, grid_on;         /* peak-hold line, background grid */
     float   peak_db[SPEC_W];
     float   wf_gain_db;               /* waterfall brightness offset (stock "WTF Gain") */
+    float   wf_gamma;                 /* waterfall contrast curve: level = x^gamma, 1.0 = linear ("WTF gamma" / 10) */
     /* trace panel colours (0xRRGGBB), set by the UI theme; spec_init() gives the stock look */
     gfx_color_t c_bg, c_grid, c_fill, c_top, c_band, c_mark;
 } spec_t;

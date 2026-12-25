@@ -393,6 +393,7 @@ static void retune(void)
     uint32_t real = msi001_tune((uint32_t)((int64_t)lo + corr), &g);
     real = (uint32_t)((int64_t)real - corr);
     fe_set_frequency(dial);
+    fe_set_antenna(dial, s_set.ant_hiz);
     rx_set_shift(&s_rx, (float)((int64_t)dial - real));
     s_real_lo = real;
     siq_set_shifts();
@@ -1157,6 +1158,7 @@ static void apply_settings(void)
     }
     if (CH(att_db)) fe_set_attenuator_db(s_set.att_db);
     if (CH(preamp)) fe_preamp(s_set.preamp);
+    if (CH(ant_hiz)) fe_set_antenna(s_set.freq_hz, s_set.ant_hiz);
     if (CH(volume)) codec_set_volume(s_set.volume);
     if (CH(out)) codec_set_output((codec_out_t)s_set.out);
     if (CH(enc_filter)) { g_enc_tune.filter = g_enc_vol.filter = s_set.enc_filter; }
@@ -1175,6 +1177,7 @@ static void apply_settings(void)
     if (CH(fft_peak)) s_spec.peak_on = s_set.fft_peak;
     if (CH(fft_grid)) s_spec.grid_on = s_set.fft_grid;
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
+    if (CH(wtf_gamma)) s_spec.wf_gamma = (float)s_set.wtf_gamma / 10.0f;
     if (CH(mycall)) ftx_rx_set_mycall(s_set.mycall);
     if (CH(decoder) || (s_set.decoder == DEC_LRPT && CH(lrpt_qpsk)) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
                         (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(rtty_baud_i) || CH(rtty_shift_i) || CH(rtty_rev))))

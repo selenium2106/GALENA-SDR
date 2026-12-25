@@ -1,12 +1,13 @@
 /* spectrum.c — see spectrum.h */
 #include "spectrum.h"
 #include <string.h>
+#include <math.h>
 
 void spec_init(spec_t *s)
 {
     memset(s, 0, sizeof *s);
     for (int i = 0; i < SPEC_W; ++i) s->avg_db[i] = -140.0f;
-    s->ref_db = -20.0f; s->range_db = 90.0f; s->marker_x = -1; s->avg_k = 0.35f;
+    s->wf_gamma = 1.0f; s->ref_db = -20.0f; s->range_db = 90.0f; s->marker_x = -1; s->avg_k = 0.35f;
     s->band_x0 = s->band_x1 = -1; s->grid_on = 1;
     for (int i = 0; i < SPEC_W; ++i) s->peak_db[i] = -140.0f;
     s->c_bg = RGB(0, 0, 24); s->c_grid = RGB(24, 32, 64); s->c_fill = RGB(30, 90, 160);
@@ -17,6 +18,7 @@ static uint8_t level(const spec_t *s, float db)
 {
     float v = (db - (s->ref_db - s->range_db)) / s->range_db;
     if (v < 0) v = 0; else if (v > 1) v = 1;
+    if (s->wf_gamma != 1.0f && v > 0.0f) v = powf(v, s->wf_gamma);
     return (uint8_t)(v * 255.0f);
 }
 
