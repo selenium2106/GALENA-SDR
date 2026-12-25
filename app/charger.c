@@ -63,7 +63,7 @@ uint32_t charger_update(charger_t *c, uint32_t mv, bool usb_host, uint32_t now_m
 uint32_t charger_gauge_mv(const charger_t *c)
 {
     if (!c->charging) return (uint32_t)(c->v + 0.5f);
-    if (c->full) return 4200u;
+    if (c->full) return 4250u;
     float g = c->v - IR_MV;
     return g > 0.0f ? (uint32_t)(g + 0.5f) : 0u;
 }

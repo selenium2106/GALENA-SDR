@@ -48,7 +48,7 @@ int main(void)
     ramp(&c, 4050, 4195, 120, false);
     run(&c, 4196, 40, false);
     CHECK(c.charging && c.full, "voltage flat at 4.2 V: charged");
-    CHECK(charger_gauge_mv(&c) == 4200u, "full reads 100 %%");
+    CHECK(charger_gauge_mv(&c) == 4250u, "full reads 100 %%");
     /* pulled: it falls by 100 mV */
     ramp(&c, 4196, 4090, 2, false);
     run(&c, 4090, 4, false);
