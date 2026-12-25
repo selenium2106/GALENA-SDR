@@ -356,6 +356,7 @@ static const char *const NBC[]   = { "1", "2", "3", "4", "5 CUBIC", "6 CUBIC" };
 static const char *const BAUDN[] = { "45.45", "50", "75" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
 
+static const char *const PFN[5] = { "AUTO", "10 fps", "15 fps", "20 fps", "30 fps" };
 static const tile_t T_HARD[] = {
     { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
     { "EN2 reverse", T_TOGGLE, 1, F(enc2_rev), 0, 1, 1, ONOFF, NULL, 0 },
@@ -373,6 +374,7 @@ static const tile_t T_HARD[] = {
     { "Batt warn",   T_TOGGLE, 1, F(batt_warn), 0, 1, 1, ONOFF, NULL, 0 },        /* blink + dim at 15 % / 5 % */
     { "CPU speed",   T_ENUM,   1, F(cpu_step), 0, 1, 1, CPUN, NULL, 0 },          /* MAX 480 MHz, 1/2 = 240: moves the clock spurs */
     { "DC reject",   T_TOGGLE, 1, F(dc_reject), 0, 1, 1, ONOFF, NULL, 0 },        /* hides the tuner's DC spike in the spectrum and waterfall */
+    { "Pan rate",    T_ENUM,   1, F(pan_fps), 0, 4, 1, PFN, NULL, 0 },        /* panorama frames per second (NORMAL power); lower = less load / noise */
     { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
 };
 static const char *const VCN[4] = { "OFF", "LOW", "MID", "HIGH" };

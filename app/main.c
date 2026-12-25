@@ -1874,7 +1874,7 @@ int main(void)
             if (s_set.decoder != DEC_RTTY) {
                 /* the trace moves with every panorama frame (20 fps in NORMAL power); the waterfall adds a row every
                  * WTF delay + 1 steps of 100 ms, as before the panorama went from 10 to 20 fps */
-                const uint32_t per_row = (s_set.wtf_delay + 1u) * (s_pan_ms <= 50u ? 2u : 1u);
+                const uint32_t per_row = (s_set.wtf_delay + 1u) * ((100u + s_pan_ms / 2u) / s_pan_ms);
                 const bool row = ++wf_skip >= per_row;
                 if (row) wf_skip = 0;
                 spec_push_ex(&s_spec, cols, row);
@@ -1886,7 +1886,8 @@ int main(void)
         /* panorama request: 10 fps; ECO 5 fps, MAX ECO 2.5 fps; none while the screen is dimmed (nobody is looking) */
         /* EMI reduction: with nobody touching the radio (2 s) the panorama is asked for, and the screen redrawn, less often */
         const bool emi_idle = s_set.emi_mode && (int32_t)(now_ms - last_activity) >= 2000;
-        uint32_t spec_ms = s_pm_eff == 2 ? 400u : s_pm_eff == 1 ? 200u : 50u;      /* NORMAL: 20 fps (was 10) */
+        static const uint8_t pan_ms_tab[5] = { 50, 100, 66, 50, 33 };          /* AUTO / 10 / 15 / 20 / 30 fps */
+        uint32_t spec_ms = s_pm_eff == 2 ? 400u : s_pm_eff == 1 ? 200u : pan_ms_tab[s_set.pan_fps > 4 ? 0 : s_set.pan_fps];
         if (emi_idle) { const uint32_t e = s_set.emi_mode == 2 ? 1000u : 400u; if (e > spec_ms) spec_ms = e; }
         s_pan_ms = spec_ms;
         if (now_ms - last_spec >= spec_ms) {
