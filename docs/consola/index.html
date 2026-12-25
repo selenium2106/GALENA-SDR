@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GALENA SDR - Consola serie</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#101418;color:#e6edf3}
+  header{padding:12px 16px;background:#1b222b;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  h1{font-size:16px;margin:0 12px 0 0}
+  button{background:#2f6feb;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:14px;cursor:pointer}
+  button.sec{background:#30363d}
+  button:disabled{opacity:.4;cursor:default}
+  #estado{font-size:13px;color:#8b949e;margin-left:auto}
+  #log{box-sizing:border-box;height:calc(100vh - 128px);margin:0;padding:10px 16px;overflow:auto;
+       font:13px/1.35 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+  form{display:flex;gap:8px;padding:8px 16px;background:#1b222b}
+  input{flex:1;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px;font:13px ui-monospace,Consolas,monospace}
+  #aviso{padding:16px;color:#f0883e;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>GALENA SDR &middot; consola serie</h1>
+  <button id="conectar">Conectar</button>
+  <button id="guardar" class="sec">Guardar log (.txt)</button>
+  <button id="copiar" class="sec">Copiar todo</button>
+  <button id="limpiar" class="sec">Limpiar</button>
+  <span id="estado">Desconectado</span>
+</header>
+<div id="aviso">Este navegador no permite el puerto serie. Abre esta página con Google Chrome o Microsoft Edge en un ordenador (no funciona en el móvil ni en Firefox).</div>
+<pre id="log">1. Enciende la radio y conéctala por USB.
+2. Pulsa "Conectar" y elige el dispositivo (Malahit / GALENA) en la ventana que aparece.
+3. Para ver el arranque completo: con la consola conectada, apaga y enciende la radio (o reiníciala).
+4. Cuando termine, pulsa "Guardar log" y envía el archivo .txt.
+</pre>
+<form id="envio"><input id="cmd" placeholder="Comando (por ejemplo: status) y Enter" autocomplete="off" disabled><button id="enviar" disabled>Enviar</button></form>
+<script>
+const $=id=>document.getElementById(id);
+const log=$("log"), estado=$("estado");
+let port=null, reader=null, writer=null, leyendo=false, texto="";
+
+if(!("serial" in navigator)){ $("aviso").style.display="block"; $("conectar").disabled=true; }
+
+function agregar(s){
+  texto+=s;
+  if(texto.length>2000000) texto=texto.slice(-1500000);
+  log.textContent=texto;
+  log.scrollTop=log.scrollHeight;
+}
+function ui(on){
+  $("conectar").textContent=on?"Desconectar":"Conectar";
+  $("cmd").disabled=!on; $("enviar").disabled=!on;
+  estado.textContent=on?"Conectado":"Desconectado";
+}
+async function conectar(){
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:115200});
+    ui(true);
+    agregar("\n--- conectado ---\n");
+    writer=port.writable.getWriter();
+    leyendo=true;
+    const dec=new TextDecoder();
+    while(port.readable && leyendo){
+      reader=port.readable.getReader();
+      try{
+        for(;;){
+          const {value,done}=await reader.read();
+          if(done) break;
+          if(value) agregar(dec.decode(value,{stream:true}).replace(/\r(?!\n)/g,"\n"));
+        }
+      }catch(e){ agregar("\n--- error de lectura: "+e.message+" ---\n"); }
+      finally{ reader.releaseLock(); }
+      break;
+    }
+  }catch(e){
+    if(e.name!=="NotFoundError") agregar("\n--- no se pudo conectar: "+e.message+" ---\n");
+  }
+  await cerrar();
+}
+async function cerrar(){
+  leyendo=false;
+  try{ if(reader) await reader.cancel(); }catch(e){}
+  try{ if(writer){ writer.releaseLock(); writer=null; } }catch(e){}
+  try{ if(port) await port.close(); }catch(e){}
+  port=null; ui(false);
+  agregar("\n--- desconectado ---\n");
+}
+$("conectar").onclick=()=>{ port? cerrar() : conectar(); };
+$("envio").onsubmit=async ev=>{
+  ev.preventDefault();
+  const c=$("cmd").value; if(!c||!writer) return;
+  await writer.write(new TextEncoder().encode(c+"\r\n"));
+  agregar("> "+c+"\n"); $("cmd").value="";
+};
+$("limpiar").onclick=()=>{ texto=""; log.textContent=""; };
+$("copiar").onclick=async()=>{ try{ await navigator.clipboard.writeText(texto); estado.textContent="Copiado"; }catch(e){ estado.textContent="No se pudo copiar"; } };
+$("guardar").onclick=()=>{
+  const d=new Date(), p=n=>String(n).padStart(2,"0");
+  const nombre="galena-log-"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+".txt";
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([texto],{type:"text/plain"}));
+  a.download=nombre; a.click(); URL.revokeObjectURL(a.href);
+};
+if("serial" in navigator) navigator.serial.addEventListener("disconnect",()=>{ if(port) cerrar(); });
+</script>
+</body>
+</html>
