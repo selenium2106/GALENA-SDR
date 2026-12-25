@@ -143,6 +143,8 @@ static uint32_t   s_sat_hz;                          /* the frequency tracking l
 static llog_t     s_log;                      /* listening log (RAM) */
 static uint8_t    s_pm_eff;                   /* POWER mode in force: the setting, or more when the battery is low */
 static volatile bool s_asleep;             /* deep sleep: the I/Q block handler returns at once, the codec and amp are off */
+static uint32_t s_draw_cyc, s_draw_n;          /* time spent in ui_draw() since the last stat line */
+static uint32_t s_pan_ms = 50, s_pan_frames;   /* panorama frame period and frames since the last stat line */
 static bool     s_screen_dim;               /* backlight is dimmed or off: the panorama is not needed (POWER modes) */
 #define RDS_CT_LATENCY_MS 250            /* poll interval of the status loop (<= 250 ms) + the group's own 88 ms + audio path */
 static bool s_clock_set;               /* UTC came from the RTC, the CLOCK menu or `make settime` */
@@ -1868,14 +1870,24 @@ int main(void)
             spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo), cols);
             s_snap_ready = false;
             if (s_set.dc_reject) spec_fft_dc_reject(cols, s_set.zoom, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo));
-            if (s_set.decoder != DEC_RTTY && wf_skip++ >= s_set.wtf_delay) { spec_push(&s_spec, cols); wf_skip = 0; ui_spectrum_updated(); }
+            if (s_set.decoder != DEC_RTTY) {
+                /* the trace moves with every panorama frame (20 fps in NORMAL power); the waterfall adds a row every
+                 * WTF delay + 1 steps of 100 ms, as before the panorama went from 10 to 20 fps */
+                const uint32_t per_row = (s_set.wtf_delay + 1u) * (s_pan_ms <= 50u ? 2u : 1u);
+                const bool row = ++wf_skip >= per_row;
+                if (row) wf_skip = 0;
+                spec_push_ex(&s_spec, cols, row);
+                ui_spectrum_updated();
+                s_pan_frames++;
+            }
             s_st.snr_db = snr_from_columns(cols);
         }
         /* panorama request: 10 fps; ECO 5 fps, MAX ECO 2.5 fps; none while the screen is dimmed (nobody is looking) */
         /* EMI reduction: with nobody touching the radio (2 s) the panorama is asked for, and the screen redrawn, less often */
         const bool emi_idle = s_set.emi_mode && (int32_t)(now_ms - last_activity) >= 2000;
-        uint32_t spec_ms = s_pm_eff == 2 ? 400u : s_pm_eff == 1 ? 200u : 100u;
+        uint32_t spec_ms = s_pm_eff == 2 ? 400u : s_pm_eff == 1 ? 200u : 50u;      /* NORMAL: 20 fps (was 10) */
         if (emi_idle) { const uint32_t e = s_set.emi_mode == 2 ? 1000u : 400u; if (e > spec_ms) spec_ms = e; }
+        s_pan_ms = spec_ms;
         if (now_ms - last_spec >= spec_ms) {
             last_spec = now_ms;
             if (!(s_pm_eff && s_screen_dim)) s_snap_req = true;
@@ -2120,7 +2132,10 @@ int main(void)
         {   /* EMI reduction: idle, the screen is redrawn at most every 250 ms (LOW) or 1 s (HIGH); a touch or a knob brings full speed back */
             static uint32_t last_draw;
             const uint32_t gap = s_set.emi_mode == 2 ? 1000u : s_set.emi_mode == 1 ? 250u : 0u;
-            if (!gap || (int32_t)(board_millis() - last_activity) < 2000 || splash || board_millis() - last_draw >= gap) { last_draw = board_millis(); ui_draw(); }
+            if (!gap || (int32_t)(board_millis() - last_activity) < 2000 || splash || board_millis() - last_draw >= gap) {
+                last_draw = board_millis();
+                const uint32_t c0 = DWT->CYCCNT; ui_draw(); s_draw_cyc += DWT->CYCCNT - c0; s_draw_n++;
+            }
         }
 
         if (board_millis() - last_report >= 5000) {
@@ -2133,11 +2148,13 @@ int main(void)
                 rtt_printf("cpu: DSP load %.0f%% too high, speed raised\n", (double)load);
             }
             int32_t opk = s_out_peak; s_out_peak = 0;
-            rtt_printf("stat: SAI blocks %lu (expect %lu), DSP load %.1f%%, IQ peak %.1f dBFS, S %.0f dBm, SNR %.0f dB, AGC %.1f dB%s, out peak %.1f dBFS, underruns %lu\n",
+            rtt_printf("stat: SAI blocks %lu (expect %lu), DSP load %.1f%%, IQ peak %.1f dBFS, S %.0f dBm, SNR %.0f dB, AGC %.1f dB%s, out peak %.1f dBFS, underruns %lu, panorama %lu frames, screen %lu redraws %lu ms\n",
                        (unsigned long)blocks, (unsigned long)(5u * HAL_SAI_FS_HZ / SAI_FRAMES), (double)load,
                        (double)(20.0f * log10f(s_iq_peak + 1e-6f)), (double)s_st.smeter_dbm, (double)s_st.snr_db,
                        (double)audio_proc_agc_db(&s_ap), audio_proc_open(&s_ap) ? "" : " (squelched)",
-                       (double)(20.0f * log10f((float)opk / 32768.0f + 1e-6f)), (unsigned long)s_aout.underruns);
+                       (double)(20.0f * log10f((float)opk / 32768.0f + 1e-6f)), (unsigned long)s_aout.underruns, (unsigned long)s_pan_frames,
+                       (unsigned long)s_draw_n, (unsigned long)(s_draw_cyc / (clock_cpu_hz() / 1000u)));
+            s_pan_frames = 0; s_draw_n = 0; s_draw_cyc = 0;
             s_iq_peak = 0;
             __disable_irq();
             iqstat_t q = s_iqs;

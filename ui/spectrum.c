@@ -22,15 +22,18 @@ static uint8_t level(const spec_t *s, float db)
     return (uint8_t)(v * 255.0f);
 }
 
-void spec_push(spec_t *s, const float *col_db)
+void spec_push(spec_t *s, const float *col_db) { spec_push_ex(s, col_db, 1); }
+
+void spec_push_ex(spec_t *s, const float *col_db, int add_row)
 {
-    s->wf_head = (s->wf_head + WF_ROWS - 1) % WF_ROWS;    /* newest row on top */
+    if (add_row) s->wf_head = (s->wf_head + WF_ROWS - 1) % WF_ROWS;    /* newest row on top */
     for (int i = 0; i < SPEC_W; ++i) {
         s->avg_db[i] += s->avg_k * (col_db[i] - s->avg_db[i]);
         s->peak_db[i] = s->avg_db[i] > s->peak_db[i] - 0.25f ? s->avg_db[i] : s->peak_db[i] - 0.25f;   /* falls 0.25 dB per row */
     }
     /* waterfall: the time-averaged level (FFT ave sets how much), softened 1-2-1 across the frequency. The raw FFT of noise
      * swings by several dB from bin to bin and frame to frame: drawn as it is, the picture looks like sandpaper. */
+    if (!add_row) return;
     for (int i = 0; i < SPEC_W; ++i) {
         const float l = s->avg_db[i > 0 ? i - 1 : i], c = s->avg_db[i], r = s->avg_db[i < SPEC_W - 1 ? i + 1 : i];
         s->wf[s->wf_head][i] = level(s, 0.25f * l + 0.5f * c + 0.25f * r + s->wf_gain_db);
