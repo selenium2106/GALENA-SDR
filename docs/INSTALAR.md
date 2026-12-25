@@ -11,7 +11,7 @@ Descarga `GalenaFlasher.exe` de **Releases**, ábrelo con la radio conectada por
 Suma de control SHA-256 de `GALENA-SDR_v0.5.1.bin`:
 
 ```
-SHA256_PENDIENTE
+031c3f5d37332d2c6123f1cbe64dda869dd433afcd077465ea9c9a2319e6409b
 ```
 
 ## 1. Poner la radio en modo DFU
