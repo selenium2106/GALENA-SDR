@@ -2,10 +2,11 @@
 
 Las versiones menores suben el último número (0.5.2, 0.5.3). Los cambios importantes suben el número del medio.
 
-## 0.5.3: relé de antena, EMI bus y gamma de la cascada
+## 0.5.3: relé de antena, EMI bus, DC reject y gamma de la cascada
 
 - **Relé de antena (SW antenna):** el ajuste "SW antenna" (HARD) ahora mueve de verdad el relé de la placa. Antes GALENA no tocaba esos pines, y en las placas que tienen el relé (por ejemplo algunas Malahit DSP V5, con dos salidas de antena) la antena podía quedar sin conectar. Se manda un pulso de 10 ms a PD11 (Hi-Z) o PD8 (50 ohm), como el firmware original. La opción Hi-Z solo cuenta hasta 50 MHz; por encima el relé va a 50 ohm. En las placas sin relé no hace nada.
 - **EMI bus:** nuevo ajuste en AUDIO (junto a "EMI reduce"). Activado, el bus SPI de la pantalla va a 30 MHz en vez de 60 MHz: menos ruido de la pantalla en el receptor, con un redibujado algo más lento. Es lo que hace el "EMI Reduction" de la Malahit V5. Por defecto apagado.
+- **DC reject:** nuevo ajuste en VISUAL. Oculta el pico de continua del tuner en el espectro y la cascada (como el "DC reject" de la Malahit V5). Por defecto apagado.
 - **Cascada:** nuevo ajuste "WTF gamma" en VISUAL (5 a 20, por defecto 10 = lineal). Por debajo de 10 resalta las señales débiles; por encima oscurece el ruido.
 - Aún sin probar en una placa con relé: si cambia algo en tu radio, cuéntalo en un issue.
 

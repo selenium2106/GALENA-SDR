@@ -29,6 +29,16 @@ void spec_fft_init(void)
 
 float spec_fft_hz_per_col(int zoom) { return (float)RX_FS_IN / zoom / SPEC_COLS; }
 
+void spec_fft_dc_reject(float *col_db, int zoom, float centre_hz)
+{
+    const float x = (float)(SPEC_COLS / 2) - centre_hz / spec_fft_hz_per_col(zoom);
+    const int c = (int)(x + (x < 0.0f ? -0.5f : 0.5f));
+    const int a = c - 3, b = c + 3;                       /* the good columns on each side */
+    if (a < 0 || b >= SPEC_COLS) return;                  /* the spike is off the screen */
+    if (col_db[a] <= SPEC_NO_DATA_DB || col_db[b] <= SPEC_NO_DATA_DB) return;
+    for (int i = a + 1; i < b; ++i) col_db[i] = col_db[a] + (col_db[b] - col_db[a]) * (float)(i - a) / (float)(b - a);
+}
+
 void spec_fft_columns(const int16_t *iq, int iq_swap, int q_invert, int zoom, float centre_hz, float *col_db)
 {
     const float sc = 1.0f / 32768.0f;

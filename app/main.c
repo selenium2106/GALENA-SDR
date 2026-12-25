@@ -1867,6 +1867,7 @@ int main(void)
             static float cols[SPEC_COLS];
             spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo), cols);
             s_snap_ready = false;
+            if (s_set.dc_reject) spec_fft_dc_reject(cols, s_set.zoom, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo));
             if (s_set.decoder != DEC_RTTY && wf_skip++ >= s_set.wtf_delay) { spec_push(&s_spec, cols); wf_skip = 0; ui_spectrum_updated(); }
             s_st.snr_db = snr_from_columns(cols);
         }
