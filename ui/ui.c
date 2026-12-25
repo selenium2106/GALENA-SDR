@@ -399,6 +399,7 @@ static const tile_t T_NOISE[] = {
     { "Auto notch",  T_ENUM,   1, F(anf_mode), 0, 2, 1, ANFN, NULL, 0 },     /* removes steady tones / heterodynes by itself (not CW, not WFM) */
     { "Notch",       T_TOGGLE, 1, F(notch_on), 0, 1, 1, ONOFF, NULL, 0 },
     { "Notch freq",  T_INT,    3, F(notch_hz), 100, 4000, 10, NULL, "Hz", 0 },
+    { "EMI bus",     T_TOGGLE, 1, F(lcd_slow), 0, 1, 1, ONOFF, NULL, 0 },     /* ON: display bus at half speed (30 MHz): less noise, slightly slower redraw */
     { "EMI reduce",  T_ENUM,   1, F(emi_mode), 0, 2, 1, EMIN, NULL, 0 },     /* redraw the screen less often while idle: less display noise in the signal */
 };
 static const tile_t T_VISUAL[] = {

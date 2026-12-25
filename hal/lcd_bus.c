@@ -93,6 +93,15 @@ static void dma_wait(void)
     s_dma_busy = false;
 }
 
+void lcd_bus_set_slow(bool slow)
+{
+    dma_wait();
+    spi_wait_txc();
+    SPI3->CR1 = 0;                                                         /* SPE off: MBR may change */
+    SPI3->CFG1 = (7u << SPI_CFG1_DSIZE_Pos) | SPI_CFG1_TXDMAEN | ((slow ? 1u : 0u) << SPI_CFG1_MBR_Pos);
+    SPI3->CR1 = SPI_CR1_SPE;
+}
+
 void lcd_bus_pixels_begin(void) { DC(1); CS(0); SPI3->CR1 |= SPI_CR1_CSTART; }
 
 void lcd_bus_pixels(const uint8_t *rgb, size_t n)

@@ -1159,6 +1159,7 @@ static void apply_settings(void)
     if (CH(att_db)) fe_set_attenuator_db(s_set.att_db);
     if (CH(preamp)) fe_preamp(s_set.preamp);
     if (CH(ant_hiz)) fe_set_antenna(s_set.freq_hz, s_set.ant_hiz);
+    if (CH(lcd_slow)) lcd_bus_set_slow(s_set.lcd_slow);
     if (CH(volume)) codec_set_volume(s_set.volume);
     if (CH(out)) codec_set_output((codec_out_t)s_set.out);
     if (CH(enc_filter)) { g_enc_tune.filter = g_enc_vol.filter = s_set.enc_filter; }
