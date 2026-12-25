@@ -375,6 +375,7 @@ static const tile_t T_HARD[] = {
     { "DC reject",   T_TOGGLE, 1, F(dc_reject), 0, 1, 1, ONOFF, NULL, 0 },        /* hides the tuner's DC spike in the spectrum and waterfall */
     { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
 };
+static const char *const VCN[4] = { "OFF", "LOW", "MID", "HIGH" };
 static const tile_t T_AUDIO[] = {
     { "AGC MODE",    T_ENUM,   1, F(agc_mode), 0, AGC_COUNT - 1, 1, AGCN, NULL, 0 },
     { "AGC LIM",     T_INT,    1, F(agc_lim), 10, 100, 1, NULL, "%", 0 },
@@ -386,6 +387,7 @@ static const tile_t T_AUDIO[] = {
     { "SQL Threshold", T_INT,  1, F(sql_thresh), 0, 100, 1, NULL, "", 0 },
     { "Adaptive SQL", T_TOGGLE, 1, F(asql_on), 0, 1, 1, ONOFF, NULL, 0 },
     { "Filter preset", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_FLTPRE },   /* narrow / normal / wide for this mode */
+    { "VOICE COMP",  T_ENUM,   1, F(voice_comp), 0, 3, 1, VCN, NULL, 0 },          /* NFM: compresses the voice before the AGC, louder walkie-talkies */
 };
 
 /* NOISE: everything that fights noise, in the order the signal meets it (NB on the I/Q, then auto notch, NR, notch) */

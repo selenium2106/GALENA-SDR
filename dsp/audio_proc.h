@@ -221,6 +221,7 @@ typedef struct {
     float agc_lim_db;               /* AGC LIM: output peak, dBFS (-40..0) */
     float agc_gain_db;              /* AGC GAIN: max gain, dB (0..100) */
     float manual_gain_db;           /* MANUAL GAIN (AGC OFF), dB (-60..80) */
+    int   voice_comp;               /* speech compressor before the AGC (walkie-talkies, NFM): 0 off, 1 low, 2 mid, 3 high */
     /* EQ (caller sets AP_EQ_OFF outside WFM) */
     ap_eq_preset_t eq;
     /* squelch */
@@ -235,6 +236,7 @@ typedef struct {
     ap_config_t cfg;
     ap_nr_t  nr;
     ap_agc_t agc;
+    float    vc_env, vc_gain;       /* speech compressor: level follower and the gain it applied */
     ap_eq_t  eq;
     ap_sq_t  sq;
     ap_anf_t anf;
@@ -255,6 +257,10 @@ float ap_hn_wet_for_level(int level);   /* NEURAL level 1..10 -> model share (dB
 /* The neural state (47 KB) is not part of audio_proc_t: the caller allocates and ap_hn_init()s it while
  * NEURAL is wanted and attaches it here (audio interrupt masked), and detaches (NULL) and frees it after. */
 void audio_proc_attach_hn(audio_proc_t *ap, ap_hn_t *hn);
+
+/* Speech compressor (one block, in place): lowers the loud syllables so the AGC, which sets the PEAK, can bring the whole
+ * voice up. amount 0 = off, 1..3 = low / mid / high. env and gain are the state kept between blocks. */
+void ap_voice_comp(float *env, float *gain, int amount, float *x, size_t n);
 
 int  audio_proc_init(audio_proc_t *ap);
 /* Apply a new configuration. Cheap (EQ redesign only on preset change); call it from

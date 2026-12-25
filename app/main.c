@@ -347,6 +347,7 @@ static void apply_audio(void)
     c.agc_lim_db = 20.0f * log10f(s_set.agc_lim / 100.0f);
     c.agc_gain_db = s_set.agc_gain;
     c.manual_gain_db = (float)s_set.man_gain;
+    c.voice_comp = s_set.mode == DM_NFM ? s_set.voice_comp : 0;      /* walkie-talkie voice: NFM only */
     c.eq = s_set.mode == DM_WFM ? (ap_eq_preset_t)s_set.eq_type : AP_EQ_OFF;
     c.sql_on = s_set.sql_on;
     /* SQL threshold 0..100 on the S-meter scale (-127..-33 dBm) -> passband dBFS */
@@ -1193,7 +1194,7 @@ static void apply_settings(void)
     }
     if (CH(nr_on) || CH(nr_thresh) || CH(nr_model) || CH(nr_mix) || CH(anf_mode) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(man_gain) || CH(eq_type) || CH(sql_on) ||
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
-        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
+        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp) || CH(voice_comp))
         apply_audio();
     else if (CH(freq_hz) && s_set.lna_gr && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))
         apply_audio();                                /* squelch threshold follows the S-meter band */
