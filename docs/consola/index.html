@@ -26,6 +26,7 @@
   <button id="guardar" class="sec">Guardar log (.txt)</button>
   <button id="copiar" class="sec">Copiar todo</button>
   <button id="limpiar" class="sec">Limpiar</button>
+  <button id="hora" class="sec" disabled title="Pone la hora UTC del ordenador en la radio">Sincronizar hora</button>
   <span id="estado">Desconectado</span>
 </header>
 <div id="aviso">Este navegador no permite el puerto serie. Abre esta página con Google Chrome o Microsoft Edge en un ordenador (no funciona en el móvil ni en Firefox).</div>
@@ -53,7 +54,7 @@ function agregar(s){
 }
 function ui(on,msg){
   $("conectar").textContent=(on||quiere)?"Desconectar":"Conectar";
-  $("cmd").disabled=!on; $("enviar").disabled=!on;
+  $("cmd").disabled=!on; $("enviar").disabled=!on; $("hora").disabled=!on;
   estado.textContent=msg||(on?"Conectado":"Desconectado");
 }
 const dormir=ms=>new Promise(r=>setTimeout(r,ms));
@@ -139,6 +140,12 @@ $("envio").onsubmit=async ev=>{
   const c=$("cmd").value; if(!c||!writer) return;
   await writer.write(new TextEncoder().encode(c+"\r\n"));
   agregar("> "+c+"\n"); $("cmd").value="";
+};
+$("hora").onclick=async()=>{
+  if(!writer) return;
+  const ms=Date.now()%86400000;      // la radio espera los milisegundos UTC desde la medianoche (0..86399999), no la fecha completa
+  await writer.write(new TextEncoder().encode("utc "+ms+"\r\n"));
+  agregar("> utc "+ms+"  (hora UTC del ordenador)\n");
 };
 $("limpiar").onclick=()=>{ texto=""; log.textContent=""; };
 $("copiar").onclick=async()=>{ try{ await navigator.clipboard.writeText(texto); estado.textContent="Copiado"; }catch(e){ estado.textContent="No se pudo copiar"; } };
