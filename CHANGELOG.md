@@ -2,6 +2,13 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
+## 0.6.0: decodificador DMR
+
+- **DMR** (menú MODE, decodificador "DMR"): muestra en pantalla qué pasa en un canal DMR: color code, slot (1 o 2, de un repetidor), grupo (TG) o radio de destino y el ID de quien habla; también los bloques de control (CSBK). Pensado para repetidores (la prueba fue con repetidores; el modo directo entre radios no se ha probado). **No decodifica la voz**: el códec (AMBE+2) tiene patentes, y esta versión solo da información de la llamada. Para escuchar el canal sigue haciendo falta otro receptor; en NFM se oye como ruido digital.
+- Cómo se usa: sintoniza el canal exacto (12,5 kHz) con el decodificador DMR activo. Salen líneas como `S2 TG 50000 < 2039` (slot 2, grupo 50000, habla el ID 2039) y `S2 end` al terminar la llamada. Las IDs solo se muestran si pasan la comprobación de errores del propio DMR; con señal débil verás menos llamadas, pero no inventadas. La consola serie (`dec dmr`) escribe además la línea `dmr:` cada 5 s con contadores.
+- Probado en el PC con dos grabaciones reales de repetidores (color code 8 y color code 1) y con una señal sintética. **No probado todavía en la radio.** Sintoniza con el dial a menos de ±1 kHz de la frecuencia del canal.
+- Las llamadas se leen de las cabeceras y terminadores de llamada, y de la señalización dentro de la voz (así se ve quién habla aunque hayas entrado a mitad de la llamada). Si una llamada es cifrada, la consola serie lo marca (`ENCRYPTED`); el audio cifrado no se puede oír.
+
 ## 0.5.4: compresor de voz para NFM y velocidad del panorama
 
 - **VOICE COMP** (menú AUDIO, última casilla): compresor de voz antes del AGC, solo en NFM (walkie-talkies). El AGC fija el pico de la señal, y la voz tiene picos 12 a 15 dB por encima de su nivel medio, así que quedaba baja aunque la portadora fuera excelente. El compresor baja las sílabas fuertes y recorta los picos; el AGC sube después todo. OFF, LOW, MID (por defecto) y HIGH. En pruebas en el PC con voz sintética sube el nivel medio unos 1,5 dB (LOW), 2 dB (MID) y 3 dB (HIGH) con el mismo pico; no cambia el ruido por debajo del umbral. Un valor alto distorsiona algo más.

@@ -536,7 +536,7 @@ static const tile_t T_E_MORE[12] = {
     { "Freq color", T_TOGGLE, 1, F(freq_prop), 0, 1, 1, ONOFF, NULL, 0 },
 };
 static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
-                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "LRPT" };
+                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "LRPT", "DMR" };
 
 static const tile_t *tiles(view_t v, int *n)
 {

@@ -101,6 +101,7 @@ Imágenes generadas con el simulador de pantalla del repositorio (`host/test_ui`
 | **APRS** | Paquetes de posición y mensajes (incluye Mic-E) |
 | **AIS** | Barcos en VHF marino |
 | **POCSAG** | Buscapersonas |
+| **DMR** | Radio digital (repetidores y directo): color code, slot, grupo y quién habla. Sin voz. Experimental |
 | **SSTV** | Imágenes: Robot 36/72, Martin M1/M2, Scottie S1/S2/DX y PD 50 a PD 290 |
 | **MESH** | Meshtastic (LoRa), solo recepción |
 | **NAVTEX** | Avisos marítimos |

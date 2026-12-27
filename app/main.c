@@ -33,6 +33,7 @@
 #include "sonde_iq.h"
 #include "rs41_rx.h"
 #include "pocsag_rx.h"
+#include "dmr_rx.h"
 #include "sstv_rx.h"
 #include "aprs_rx.h"
 #include "ais_rx.h"
@@ -156,6 +157,7 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
  * too wide for the 16 kHz audio the other decoders use) */
 static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
+static dmr_rx_t *s_dmr;
 static sstv_rx_t *s_sstv;
 static wefax_rx_t *s_wefax;                  /* WEFAX (heap while selected; draws into s_sstv_img) */
 static aprs_rx_t *s_aprs;
@@ -402,6 +404,7 @@ static void retune(void)
     siq_set_shifts();
     if (s_rs41) rs41_rx_reset(s_rs41);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
+    if (s_dmr) dmr_rx_reset(s_dmr);
     for (int i = 0; i < 2; ++i) if (s_ais[i]) ais_rx_reset(s_ais[i]);
     if (s_mesh) lora_rx_reset(mesh_rx_phy(s_mesh));
     if (s_sstv) sstv_rx_reset(s_sstv);
@@ -553,6 +556,7 @@ static void sonde_stop(void)
 {
     rs41_rx_destroy(s_rs41); s_rs41 = NULL;
     pocsag_rx_destroy(s_pocsag); s_pocsag = NULL;
+    dmr_rx_destroy(s_dmr); s_dmr = NULL;
     for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
     free(s_ais_names); s_ais_names = NULL;
     siq_stop();
@@ -576,6 +580,30 @@ static void on_pocsag(const pocsag_msg_t *m, void *u)
     ui_decode_text(b);
     rtt_printf("POCSAG%u %lu/%u %s%s err%u%s: %s\n", (unsigned)m->baud, (unsigned long)m->address, (unsigned)m->function,
                ty, m->inverted ? " inv" : "", (unsigned)m->errors, m->truncated ? " truncated" : "", m->text);
+}
+
+/* ---- DMR: one line per call event (colour code, slot, talk group / radio, caller); repeated lines are dropped */
+static void on_dmr(const dmr_evt_t *e, void *u)
+{
+    (void)u;
+    static char last[48];
+    static uint32_t last_ms;
+    char b[48];
+    if (e->kind == DMR_EVT_VOICE_LC) {
+        snprintf(b, sizeof b, "S%u %s%lu < %lu", (unsigned)e->slot, e->group ? "TG " : "ID ", (unsigned long)e->dst, (unsigned long)e->src);
+    } else if (e->kind == DMR_EVT_TERMINATOR) {
+        snprintf(b, sizeof b, "S%u end", (unsigned)e->slot);
+    } else if (e->kind == DMR_EVT_CSBK) {
+        snprintf(b, sizeof b, "S%u CSBK %02x %lu < %lu", (unsigned)e->slot, (unsigned)e->flco, (unsigned long)e->dst, (unsigned long)e->src);
+    } else {
+        snprintf(b, sizeof b, "DMR CC %u %s", (unsigned)e->cc, e->bs ? "repeater" : "direct");
+    }
+    const uint32_t now = board_millis();
+    if (strcmp(b, last) == 0 && now - last_ms < 3000u) return;
+    snprintf(last, sizeof last, "%s", b); last_ms = now;
+    ui_decode_line(b);
+    rtt_printf("DMR CC %u %s%s: %s%s%s\n", (unsigned)e->cc, e->bs ? "BS" : "MS", e->embedded ? " emb" : "", b,
+               e->emergency ? " EMERGENCY" : "", e->encrypted ? " ENCRYPTED" : "");
 }
 
 /* ---- SSTV: the decoder sends finished lines; we keep the picture (RGB565) for the UI */
@@ -1028,6 +1056,14 @@ static bool pocsag_start(void)
     return true;
 }
 
+static bool dmr_start(void)
+{
+    sonde_stop();
+    s_dmr = dmr_rx_create((float)SONDE_IQ_FS_OUT, on_dmr, NULL);
+    if (!s_dmr || !siq_start(false)) { sonde_stop(); return false; }
+    return true;
+}
+
 /* FT8/FT4/WSPR decode only within about 2 s (FT4: 1 s) of the right time */
 static void clock_warning(int dec)
 {
@@ -1099,6 +1135,7 @@ static void start_decoder(int dec)
     if (dec == DEC_APRS && !aprs_start()) rtt_printf("decoder: APRS start failed (heap)\n");
     if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
     if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
+    if (dec == DEC_DMR && !dmr_start()) rtt_printf("decoder: DMR start failed (heap)\n");
     if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
@@ -1108,7 +1145,8 @@ static void start_decoder(int dec)
                dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" :
                dec == DEC_NAVTEX ? "NAVTEX (SITOR-B, USB with the dial 1 kHz below; BAND page 4)" :
                dec == DEC_WEFAX ? "WEFAX (120 lpm, IOC 576, USB with the dial 1.9 kHz below; BAND page 5)" :
-               dec == DEC_LRPT ? "LRPT (Meteor-M N2-3/N2-4, 137.900 or 137.100 MHz, raw I/Q; needs a good antenna)" : "(not available yet)");
+               dec == DEC_LRPT ? "LRPT (Meteor-M N2-3/N2-4, 137.900 or 137.100 MHz, raw I/Q; needs a good antenna)" :
+               dec == DEC_DMR ? "DMR (colour code, slot, caller and talk group; no voice; NFM to listen)" : "(not available yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -1800,6 +1838,7 @@ int main(void)
             for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim) {
                 if (s_rs41) rs41_rx_process(s_rs41, (const int16_t *)sb, k);
                 if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
+                if (s_dmr) dmr_rx_process(s_dmr, (const int16_t *)sb, k);
                 if (s_ais[0]) ais_rx_process(s_ais[0], (const int16_t *)sb, k);
             }
             if (s_siq2_ring && s_ais[1])                 /* AIS channel B */
@@ -2214,6 +2253,15 @@ int main(void)
                            (double)pocsag_rx_freq_offset_hz(s_pocsag), (unsigned long)st.syncs, (unsigned long)st.batches,
                            (unsigned long)st.cw_ok, (unsigned long)st.cw_corrected, (unsigned long)st.cw_bad,
                            (unsigned long)st.messages, (unsigned long)sonde_iq_take_overruns(&s_siq));
+            }
+            if (s_dmr) {
+                dmr_stats_t st; dmr_rx_get_stats(s_dmr, &st);
+                const uint32_t ago = dmr_rx_ms_since_sync(s_dmr);
+                rtt_printf("dmr: %s, CC %d%s, sync BS data %lu voice %lu, bursts ok %lu bad %lu, LC ok %lu bad %lu, CSBK ok %lu bad %lu, calls %lu, ring overruns %lu\n",
+                           ago < 2000u ? "SYNC" : "searching", dmr_rx_colour_code(s_dmr) == 255 ? -1 : dmr_rx_colour_code(s_dmr),
+                           dmr_rx_inverted(s_dmr) ? " inverted" : "", (unsigned long)st.sync_bs_data, (unsigned long)st.sync_bs_voice,
+                           (unsigned long)st.bursts_ok, (unsigned long)st.bursts_bad, (unsigned long)st.lc_ok, (unsigned long)st.lc_bad,
+                           (unsigned long)st.csbk_ok, (unsigned long)st.csbk_bad, (unsigned long)st.calls, (unsigned long)sonde_iq_take_overruns(&s_siq));
             }
             if (g_usb_audio) {
                 uint32_t iu, io, au, ao; bool ion, aon;
