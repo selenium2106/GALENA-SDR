@@ -27,6 +27,8 @@ struct dmr_voice {
     float last;                    /* last 8 kHz sample (for the 2x interpolation) */
     uint32_t frames, errs, concealed, gaps;   /* gaps: runs of lost frames that were followed by good voice (the audible ones) */
     int lost;                      /* lost frames in a row */
+    volatile uint32_t dry, drops;  /* ring ran dry during a call (audible hole) / frames dropped because the ring was full */
+    volatile uint32_t extra;       /* adaptive jitter buffer: extra samples of prefill, +40 ms per dry event (max 200 ms) */
     int p25;                       /* fed by IMBE frames (P25): frames come 9 at a time every 180 ms, so the buffer starts with more */
 };
 
@@ -48,18 +50,21 @@ dmr_voice_t *dmr_voice_create(void)
 void dmr_voice_destroy(dmr_voice_t *v) { free(v); }
 void dmr_voice_set_mode(dmr_voice_t *v, int mode) { if (v) { v->mode = mode; v->slot = 0; } }
 void dmr_voice_set_muted(dmr_voice_t *v, int slot, int muted) { if (v && slot >= 1 && slot <= 2) v->muted[slot] = (uint8_t)muted; }
-void dmr_voice_reset(dmr_voice_t *v) { if (v) { v->slot = 0; v->idle = 0; v->muted[1] = v->muted[2] = 0; vreset(v); } }
+void dmr_voice_reset(dmr_voice_t *v) { if (v) { v->slot = 0; v->idle = 0; v->extra = 0; v->muted[1] = v->muted[2] = 0; vreset(v); } }
 uint32_t dmr_voice_frames(const dmr_voice_t *v) { return v ? v->frames : 0; }
 uint32_t dmr_voice_errors(const dmr_voice_t *v) { return v ? v->errs : 0; }
 uint32_t dmr_voice_concealed(const dmr_voice_t *v) { return v ? v->concealed : 0; }
 uint32_t dmr_voice_gaps(const dmr_voice_t *v) { return v ? v->gaps : 0; }
+uint32_t dmr_voice_dry(const dmr_voice_t *v) { return v ? v->dry : 0; }
+uint32_t dmr_voice_drops(const dmr_voice_t *v) { return v ? v->drops : 0; }
+uint32_t dmr_voice_extra_ms(const dmr_voice_t *v) { return v ? v->extra / 16u : 0; }
 int dmr_voice_slot(const dmr_voice_t *v) { return v ? v->slot : 0; }
 
 static void push_pcm(dmr_voice_t *v, const float *pcm)
 {
     /* 8 kHz -> 16 kHz (linear interpolation), into the ring; drop the frame if the consumer fell behind a whole ring */
     uint32_t w = v->w;
-    if (w - v->r > RING - 400u) return;                    /* the consumer is far behind: drop the frame, do not wrap */
+    if (w - v->r > RING - 400u) { v->drops++; return; }                    /* the consumer is far behind: drop the frame, do not wrap */
     for (int i = 0; i < 160; ++i) {
         float x = pcm[i] * (GAIN / 32768.0f * 7.0f);
         { const float ax = fabsf(x); if (ax > 0.7f) x = copysignf(0.7f + 0.3f * tanhf((ax - 0.7f) * (1.0f / 0.3f)), x); }   /* soft limiter: no hard clipping */
@@ -147,9 +152,9 @@ int dmr_voice_pull(dmr_voice_t *v, float *out, size_t n)
 {
     if (!v) { memset(out, 0, n * sizeof *out); return 0; }
     uint32_t avail = v->w - v->r;
-    const uint32_t pre = v->p25 ? P25_PREFILL : PREFILL, refill = v->p25 ? P25_REFILL : REFILL;
+    const uint32_t pre = (v->p25 ? P25_PREFILL : PREFILL) + v->extra, refill = (v->p25 ? P25_REFILL : REFILL) + v->extra / 2u;
     if (!v->playing && avail >= (v->primed ? refill : pre)) { v->playing = 1; v->primed = 1; }
-    if (v->playing && avail == 0) v->playing = 0;                   /* ran dry: wait for the next prefill */
+    if (v->playing && avail == 0) { v->playing = 0; v->dry++; if (v->extra < 3200u) v->extra += 640u; }                  /* ran dry: wait for the next prefill */
     size_t i = 0;
     if (v->playing) {
         uint32_t r = v->r;

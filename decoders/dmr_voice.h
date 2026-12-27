@@ -28,6 +28,9 @@ int   dmr_voice_pull(dmr_voice_t *v, float *out, size_t n);
 uint32_t dmr_voice_frames(const dmr_voice_t *v);       /* frames decoded */
 uint32_t dmr_voice_errors(const dmr_voice_t *v);       /* total corrected bit errors (errs2) */
 uint32_t dmr_voice_concealed(const dmr_voice_t *v);   /* lost frames concealed */
+uint32_t dmr_voice_dry(const dmr_voice_t *v);     /* times the audio ring ran empty during a call (audible hole) */
+uint32_t dmr_voice_drops(const dmr_voice_t *v);   /* frames dropped because the ring was full */
+uint32_t dmr_voice_extra_ms(const dmr_voice_t *v);/* adaptive extra prefill in ms */
 uint32_t dmr_voice_gaps(const dmr_voice_t *v);   /* audible gaps: lost-frame runs followed by good voice */
 int      dmr_voice_slot(const dmr_voice_t *v);         /* slot being played (0 = none) */
 #endif
