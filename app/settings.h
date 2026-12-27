@@ -25,7 +25,7 @@
 enum { DM_AM = 0, DM_LSB, DM_USB, DM_NFM, DM_WFM, DM_CW, DM_SAM, DM_COUNT };
 /* decoders, cycled by the MODE-menu Decoder button */
 enum { DEC_OFF = 0, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_HORUS,
-       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_LRPT, DEC_DMR, DEC_COUNT };
+       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_LRPT, DEC_DMR, DEC_P25, DEC_COUNT };
 enum { AGC_OFF = 0, AGC_FAST, AGC_MEDIUM, AGC_SLOW, AGC_LONG, AGC_COUNT };
 enum { OUT_HP = 0, OUT_SPK, OUT_BOTH };
 
@@ -129,7 +129,9 @@ typedef struct {
     uint8_t  dc_reject;            /* spectrum: hide the tuner's DC spike (Malahit V5 "DC reject"); default 0 */
     uint8_t  lcd_slow;             /* EMI bus (Malahit V5 "EMI Reduction"): 1 = display SPI at 30 MHz instead of 60 MHz, less bus noise in the receiver; default 0 */
     uint8_t  pan_fps;              /* panorama rate in NORMAL power: 0 AUTO (20 fps), 1 = 10, 2 = 15, 3 = 20, 4 = 30 fps; ECO modes stay slower */
+    uint8_t  dmr_voice;            /* DMR decoder: voice from the AMBE+2 frames: 0 off, 1 auto (first slot heard), 2 slot 1, 3 slot 2. Default 1. */
     uint8_t  wtf_gamma;            /* waterfall gamma x10 (Malahit V5 "WF GAMMA"): 5..20, default 10 = linear; below 10 brightens weak signals, above 10 darkens the noise */
+    uint8_t  p25_follow;           /* P25 decoder: from the control channel, follow voice grants: 0 off (default), 1 clear calls only, 2 all */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
