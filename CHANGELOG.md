@@ -2,7 +2,7 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
-## 0.6.2: decodificador P25 fase 1
+## 0.6.0-final: decodificador P25 fase 1
 
 - **Voz DMR/P25 más ligera**: la síntesis del vocoder (mbelib) usa osciladores recursivos en lugar de un `cosf()` por muestra y un generador de ruido xorshift; en PC es ~1,8 veces más rápida con el mismo audio (diferencia espectral < 0,25 dB). Compilado solo en PC, no probado en la radio.
 - **Búfer de audio adaptativo**: si el búfer de voz se vacía durante una llamada (hueco audible), sube el prefill 40 ms por cada vez (máximo 200 ms). El log muestra `ring dry`, `drops` y `+ms`.
