@@ -339,7 +339,7 @@ static void tsbk_event(p25_rx_t *rx, const uint8_t *b)
 static void decode_tsdu(p25_rx_t *rx, const uint8_t *fr, unsigned ndib)
 {
     /* data bits without the status symbols, from the start of the frame */
-    static uint8_t bv[2 * 480]; unsigned nb = 0;
+    uint8_t bv[2 * 480]; unsigned nb = 0;           /* on the stack: DTCM is nearly full */
     for (unsigned d = 0; d < ndib && 2 * nb + 2 <= sizeof bv; ++d) {
         if ((d + 1) % 36 == 0) continue;
         bv[nb++] = (uint8_t)(fr[d] >> 1); bv[nb++] = (uint8_t)(fr[d] & 1);
