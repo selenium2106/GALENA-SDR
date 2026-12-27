@@ -69,6 +69,8 @@ typedef struct {
     uint32_t lc_ok, lc_bad;      /* LC blocks (header / terminator / embedded) that passed / failed the check */
     uint32_t csbk_ok, csbk_bad;
     uint32_t dt[16];             /* data bursts by data type */
+    uint32_t voice_chains;       /* voice syncs that started a chain */
+    uint32_t voice_calls;        /* chains confirmed by the EMB of the next burst */
     uint32_t voice_frames;       /* AMBE+2 frames handed to the voice callback */
     uint32_t emb_ok;             /* voice-frame EMB fields that decoded */
     uint32_t calls;              /* VOICE_LC events */

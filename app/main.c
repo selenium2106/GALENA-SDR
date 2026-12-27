@@ -609,8 +609,11 @@ static void on_dmr_voice(const uint8_t fr[4][24], int slot, void *user)
 static void on_dmr(const dmr_evt_t *e, void *u)
 {
     (void)u;
-    static char last[48];
-    static uint32_t last_ms;
+    /* the last few lines shown, so a control channel that alternates between a few messages is not redrawn every second (each redraw
+     * took the main loop long enough to overflow the I/Q ring) */
+    static char seen[8][48];
+    static uint32_t seen_ms[8];
+    static unsigned seen_n;
     char b[48];
     if (e->kind == DMR_EVT_VOICE_LC) {
         snprintf(b, sizeof b, "S%u %s%lu < %lu", (unsigned)e->slot, e->group ? "TG " : "ID ", (unsigned long)e->dst, (unsigned long)e->src);
@@ -626,8 +629,10 @@ static void on_dmr(const dmr_evt_t *e, void *u)
         else dmr_voice_set_muted(s_dmrv, e->slot, 0);
     }
     const uint32_t now = board_millis();
-    if (strcmp(b, last) == 0 && now - last_ms < 3000u) return;
-    snprintf(last, sizeof last, "%s", b); last_ms = now;
+    const uint32_t hold = e->kind == DMR_EVT_CSBK ? 30000u : 3000u;      /* control messages repeat all the time */
+    for (unsigned i = 0; i < 8; ++i)
+        if (seen_ms[i] && strcmp(b, seen[i]) == 0 && now - seen_ms[i] < hold) return;
+    { const unsigned j = seen_n++ & 7u; snprintf(seen[j], sizeof seen[j], "%s", b); seen_ms[j] = now ? now : 1u; }
     ui_decode_line(b);
     rtt_printf("DMR CC %u %s%s: %s%s%s\n", (unsigned)e->cc, e->bs ? "BS" : "MS", e->embedded ? " emb" : "", b,
                e->emergency ? " EMERGENCY" : "", e->encrypted ? " ENCRYPTED" : "");
@@ -2298,7 +2303,9 @@ int main(void)
                            (unsigned long)st.csbk_ok, (unsigned long)st.csbk_bad, (unsigned long)st.calls, (unsigned long)sonde_iq_take_overruns(&s_siq));
                 if (s_dmrv) {
                     const uint32_t mhz = clock_cpu_hz() / 1000000u;
-                    rtt_printf("dmr voice: slot %d, %lu frames (%lu concealed), %lu bit errors, vocoder %lu us/frame avg, %lu us max\n", dmr_voice_slot(s_dmrv),
+                    dmr_stats_t vst; dmr_rx_get_stats(s_dmr, &vst);
+                    rtt_printf("dmr voice: chains %lu confirmed %lu, slot %d, %lu frames (%lu concealed), %lu bit errors, vocoder %lu us/frame avg, %lu us max\n",
+                               (unsigned long)vst.voice_chains, (unsigned long)vst.voice_calls, dmr_voice_slot(s_dmrv),
                                (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_concealed(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv),
                                (unsigned long)(s_dmrv_n && mhz ? s_dmrv_sum_cyc / s_dmrv_n / mhz : 0), (unsigned long)(mhz ? s_dmrv_max_cyc / mhz : 0));
                     s_dmrv_max_cyc = s_dmrv_sum_cyc = s_dmrv_n = 0;

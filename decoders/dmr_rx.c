@@ -34,7 +34,7 @@ typedef struct { uint8_t active, p, pol, type, d; uint32_t last_n, best_n, best_
 
 enum { PK_SYNC = 1, PK_VOICE };
 /* PK_VOICE: the next burst of a voice call on one slot (k = 0 frame A with a sync, 1..5 = B..F with an EMB), 288 dibits after the last */
-typedef struct { uint8_t used, kind, p, pol, type, k, slot, miss; uint32_t S, need, n; } pend_t;
+typedef struct { uint8_t used, kind, p, pol, type, k, slot, miss, conf; uint32_t S, need, n; } pend_t;
 
 typedef struct { uint8_t valid; uint8_t flco; uint32_t src, dst, last_ms; } call_t;
 typedef struct { uint8_t ok[4]; uint32_t frag[4]; uint8_t slot; } emb_t;
@@ -57,6 +57,7 @@ struct dmr_rx {
     call_t call[2];
     emb_t emb[2];
     dmr_voice_cb_t vcb; void *vuser;
+    uint8_t held[2][3][4][24]; uint8_t held_ok[2];   /* frames of burst A waiting for the confirmation */
     uint32_t last_n[2];               /* tick of the last voice burst handed over per slot: several sync candidates / chains must not repeat it */
     uint32_t chain_n[2];              /* tick of the next expected burst of the voice chain on slot 1 / 2, 0 = no chain */
     dmr_stats_t st;
@@ -361,11 +362,9 @@ static const uint8_t V_Z[36] = { 5,3,4,2,3,1, 2,0,1,13,0,12, 22,11,21,10,20,9, 1
 
 /* the three AMBE+2 frames (72 bits each) of the burst whose mid field ends at counter S: frame 1 = dibits 0..35 of the first half,
  * frame 2 = its last 18 + the first 18 of the second half (it straddles the mid field), frame 3 = the last 36 */
-static void emit_voice(dmr_rx_t *rx, int p, int pol, uint32_t S, int slot)
+static void extract_voice(dmr_rx_t *rx, int p, int pol, uint32_t S, uint8_t fr[3][4][24])
 {
-    if (!rx->vcb) return;
-    uint8_t fr[3][4][24];
-    memset(fr, 0, sizeof fr);
+    memset(fr, 0, 3 * 4 * 24);
     for (int i = 0; i < 36; ++i) {
         uint8_t d1 = dib(rx, p, S - 78 + (uint32_t)i, pol);
         fr[0][V_W[i]][V_X[i]] = d1 >> 1; fr[0][V_Y[i]][V_Z[i]] = d1 & 1;
@@ -374,16 +373,23 @@ static void emit_voice(dmr_rx_t *rx, int p, int pol, uint32_t S, int slot)
         uint8_t d2 = i < 18 ? dib(rx, p, S - 78 + 36 + (uint32_t)i, pol) : dib(rx, p, S + (uint32_t)(i - 18), pol);
         fr[1][V_W[i]][V_X[i]] = d2 >> 1; fr[1][V_Y[i]][V_Z[i]] = d2 & 1;
     }
+}
+
+static void emit_voice(dmr_rx_t *rx, int p, int pol, uint32_t S, int slot)
+{
+    if (!rx->vcb) return;
+    uint8_t fr[3][4][24];
+    extract_voice(rx, p, pol, S, fr);
     for (int f = 0; f < 3; ++f) rx->vcb(fr[f], slot, rx->vuser);
     rx->st.voice_frames += 3;
 }
 
-static void schedule_voice(dmr_rx_t *rx, int p, int pol, int type, int k, int slot, uint32_t S, uint32_t n, int miss)
+static void schedule_voice(dmr_rx_t *rx, int p, int pol, int type, int k, int slot, uint32_t S, uint32_t n, int miss, int conf)
 {
     for (int i = 0; i < 8; ++i) if (!rx->pend[i].used) {
         pend_t *q = &rx->pend[i];
         q->used = 1; q->kind = PK_VOICE; q->p = (uint8_t)p; q->pol = (uint8_t)pol; q->type = (uint8_t)type; q->k = (uint8_t)k;
-        q->slot = (uint8_t)slot; q->miss = (uint8_t)miss; q->S = S; q->need = S + 54u; q->n = n;
+        q->slot = (uint8_t)slot; q->miss = (uint8_t)miss; q->conf = (uint8_t)conf; q->S = S; q->need = S + 54u; q->n = n;
         rx->chain_n[slot == 2 ? 1 : 0] = n;
         return;
     }
@@ -424,10 +430,21 @@ static void decode_vframe(dmr_rx_t *rx, const pend_t *it)
             }
         } else if (it->k <= 4) s->ok[it->k - 1] = 0;
     }
+    if (!it->conf) {
+        /* first burst after a voice sync: the sync alone can be a chance match in noise or in a data channel, so the frames of burst A were
+         * held back; the EMB of burst B (a 16 bit QR code, which a chance match rarely passes) confirms the call, or the chain is dropped */
+        if (!ok) { rx->chain_n[si] = 0; rx->held_ok[si] = 0; return; }
+        if (rx->held_ok[si] && rx->vcb) {
+            for (int f = 0; f < 3; ++f) rx->vcb(rx->held[si][f], it->slot, rx->vuser);
+            rx->st.voice_frames += 3;
+        }
+        rx->held_ok[si] = 0;
+        rx->st.voice_calls++;
+    }
     int miss = ok ? 0 : it->miss + 1;
     if (ok || it->miss < 2) { emit_voice(rx, it->p, it->pol, it->S, it->slot); rx->last_n[si] = it->n; }
     else if (rx->vcb) { for (int f = 0; f < 3; ++f) rx->vcb(NULL, it->slot, rx->vuser); }    /* lost burst while the chain waits: let the vocoder conceal it (keeps the timing) */
-    if (miss < 10) schedule_voice(rx, it->p, it->pol, it->type, (it->k + 1) % 6, it->slot, it->S + 288u, it->n + 2880u, miss);
+    if (miss < 10) schedule_voice(rx, it->p, it->pol, it->type, (it->k + 1) % 6, it->slot, it->S + 288u, it->n + 2880u, miss, 1);
     else rx->chain_n[si] = 0;
 }
 
@@ -463,9 +480,11 @@ static void decode_burst(dmr_rx_t *rx, const pend_t *it)
     if (rx->last_n[si] && (int32_t)(it->n - rx->last_n[si]) > -700 && (int32_t)(it->n - rx->last_n[si]) < 700) return;   /* same burst seen from another candidate */
     memset(&rx->emb[si], 0, sizeof(emb_t));
     rx->emb[si].slot = (uint8_t)slot;
-    emit_voice(rx, it->p, pol_voice, it->S, slot);
+    extract_voice(rx, it->p, pol_voice, it->S, rx->held[si]);     /* held back until burst B confirms the call */
+    rx->held_ok[si] = 1;
+    rx->st.voice_chains++;
     rx->last_n[si] = it->n;
-    schedule_voice(rx, it->p, pol_voice, it->type, 1, slot, it->S + 288u, it->n + 2880u, 0);
+    schedule_voice(rx, it->p, pol_voice, it->type, 1, slot, it->S + 288u, it->n + 2880u, 0, 0);
 }
 
 /* ---------------------------------------------------------------- 48 kHz symbol slicers */
