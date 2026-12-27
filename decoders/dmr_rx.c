@@ -426,7 +426,8 @@ static void decode_vframe(dmr_rx_t *rx, const pend_t *it)
     }
     int miss = ok ? 0 : it->miss + 1;
     if (ok || it->miss < 2) { emit_voice(rx, it->p, it->pol, it->S, it->slot); rx->last_n[si] = it->n; }
-    if (miss < 4) schedule_voice(rx, it->p, it->pol, it->type, (it->k + 1) % 6, it->slot, it->S + 288u, it->n + 2880u, miss);
+    else if (rx->vcb) { for (int f = 0; f < 3; ++f) rx->vcb(NULL, it->slot, rx->vuser); }    /* lost burst while the chain waits: let the vocoder conceal it (keeps the timing) */
+    if (miss < 10) schedule_voice(rx, it->p, it->pol, it->type, (it->k + 1) % 6, it->slot, it->S + 288u, it->n + 2880u, miss);
     else rx->chain_n[si] = 0;
 }
 

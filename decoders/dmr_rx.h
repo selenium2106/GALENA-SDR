@@ -58,7 +58,7 @@ typedef void (*dmr_cb_t)(const dmr_evt_t *e, void *user);
 typedef struct dmr_rx dmr_rx_t;
 
 /* One 72-bit AMBE+2 voice frame (20 ms), de-interleaved into the 4 x 24 layout the vocoder wants (ambe_fr[row][col]), and its slot (1, 2 or
- * 0 = unknown). The voice itself is not decoded here: see dmr_voice.h. */
+ * 0 = unknown). fr == NULL: a frame was lost (conceal it). The voice itself is not decoded here: see dmr_voice.h. */
 typedef void (*dmr_voice_cb_t)(const uint8_t fr[4][24], int slot, void *user);
 void dmr_rx_set_voice_cb(dmr_rx_t *rx, dmr_voice_cb_t cb, void *user);
 

@@ -24,5 +24,6 @@ int   dmr_voice_pull(dmr_voice_t *v, float *out, size_t n);
 /* statistics */
 uint32_t dmr_voice_frames(const dmr_voice_t *v);       /* frames decoded */
 uint32_t dmr_voice_errors(const dmr_voice_t *v);       /* total corrected bit errors (errs2) */
+uint32_t dmr_voice_concealed(const dmr_voice_t *v);   /* lost frames concealed */
 int      dmr_voice_slot(const dmr_voice_t *v);         /* slot being played (0 = none) */
 #endif

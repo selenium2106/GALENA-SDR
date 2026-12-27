@@ -596,6 +596,16 @@ static void on_pocsag(const pocsag_msg_t *m, void *u)
 }
 
 /* ---- DMR: one line per call event (colour code, slot, talk group / radio, caller); repeated lines are dropped */
+static uint32_t s_dmrv_max_cyc, s_dmrv_sum_cyc, s_dmrv_n;       /* vocoder cost per frame (CPU cycles), shown in the `dmr voice:` line */
+static void on_dmr_voice(const uint8_t fr[4][24], int slot, void *user)
+{
+    const uint32_t c0 = DWT->CYCCNT;
+    dmr_voice_frame(fr, slot, user);
+    const uint32_t d = DWT->CYCCNT - c0;
+    if (d > s_dmrv_max_cyc) s_dmrv_max_cyc = d;
+    s_dmrv_sum_cyc += d; s_dmrv_n++;
+}
+
 static void on_dmr(const dmr_evt_t *e, void *u)
 {
     (void)u;
@@ -1081,7 +1091,7 @@ static bool dmr_start(void)
     dmr_voice_t *v = dmr_voice_create();            /* no memory: the decoder still works without voice */
     if (v) {
         dmr_voice_set_mode(v, s_set.dmr_voice);
-        dmr_rx_set_voice_cb(s_dmr, dmr_voice_frame, v);
+        dmr_rx_set_voice_cb(s_dmr, on_dmr_voice, v);
         s_dmrv = v;
     }
     return true;
@@ -2286,7 +2296,13 @@ int main(void)
                            dmr_rx_inverted(s_dmr) ? " inverted" : "", (unsigned long)st.sync_bs_data, (unsigned long)st.sync_bs_voice,
                            (unsigned long)st.bursts_ok, (unsigned long)st.bursts_bad, (unsigned long)st.lc_ok, (unsigned long)st.lc_bad,
                            (unsigned long)st.csbk_ok, (unsigned long)st.csbk_bad, (unsigned long)st.calls, (unsigned long)sonde_iq_take_overruns(&s_siq));
-                if (s_dmrv) rtt_printf("dmr voice: slot %d, %lu frames, %lu bit errors\n", dmr_voice_slot(s_dmrv), (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv));
+                if (s_dmrv) {
+                    const uint32_t mhz = clock_cpu_hz() / 1000000u;
+                    rtt_printf("dmr voice: slot %d, %lu frames (%lu concealed), %lu bit errors, vocoder %lu us/frame avg, %lu us max\n", dmr_voice_slot(s_dmrv),
+                               (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_concealed(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv),
+                               (unsigned long)(s_dmrv_n && mhz ? s_dmrv_sum_cyc / s_dmrv_n / mhz : 0), (unsigned long)(mhz ? s_dmrv_max_cyc / mhz : 0));
+                    s_dmrv_max_cyc = s_dmrv_sum_cyc = s_dmrv_n = 0;
+                }
             }
             if (g_usb_audio) {
                 uint32_t iu, io, au, ao; bool ion, aon;
