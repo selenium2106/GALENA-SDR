@@ -44,6 +44,11 @@ struct dmr_rx {
     float ch_i[CH_TAPS], ch_q[CH_TAPS], ch_h[CH_TAPS]; int ch_pos;
     float po_d[PO_TAPS], po_h[PO_TAPS]; int po_pos;
     float pi, pq, yprev; int have_prev;
+    /* AFC: a complex mixer in front of the channel filter. The dial can be several kHz off the repeater (the filter only passes about
+     * +-2 kHz): while locked it follows the mean of the FM discriminator, and with no sync for a while it searches around the last good value. */
+    float nco_c, nco_s, nco_dc, nco_ds;       /* rotator state and per-sample step */
+    float afc_hz, afc_good_hz;                /* current correction / last one that gave sync */
+    double afc_sum; uint32_t afc_n, afc_ok0, afc_idle; int afc_k, afc_once;   /* afc_once: it has locked since the last retune */
     uint32_t t3;                      /* time of the next 48 kHz output, in thirds of an input sample */
     uint32_t m;                       /* input sample index */
     uint32_t n48;
@@ -160,6 +165,38 @@ int dmr_rs129_check(const uint8_t lc[12], uint8_t mask)
         p[0] = gmul(64, d);
     }
     return lc[9] == (uint8_t)(p[2] ^ mask) && lc[10] == (uint8_t)(p[1] ^ mask) && lc[11] == (uint8_t)(p[0] ^ mask);
+}
+
+/* RS(12,9) has 3 check bytes: one wrong byte can be corrected. 0 = valid, 1 = one byte repaired in lc[], -1 = no (or more than one error). */
+int dmr_rs129_fix(uint8_t lc[12], uint8_t mask)
+{
+    uint8_t p[3] = { 0, 0, 0 };
+    for (int i = 0; i < 9; ++i) {
+        uint8_t d = lc[i] ^ p[2];
+        p[2] = p[1] ^ gmul(14, d);
+        p[1] = p[0] ^ gmul(56, d);
+        p[0] = gmul(64, d);
+    }
+    const uint8_t s[3] = { (uint8_t)(p[2] ^ mask ^ lc[9]), (uint8_t)(p[1] ^ mask ^ lc[10]), (uint8_t)(p[0] ^ mask ^ lc[11]) };
+    if (!s[0] && !s[1] && !s[2]) return 0;
+    /* an error in a check byte shows up directly in the syndrome */
+    if (s[0] && !s[1] && !s[2]) { lc[9] ^= s[0]; return 1; }
+    if (!s[0] && s[1] && !s[2]) { lc[10] ^= s[1]; return 1; }
+    if (!s[0] && !s[1] && s[2]) { lc[11] ^= s[2]; return 1; }
+    /* an error e in data byte i gives s = e * (check bytes of a lone byte i): try each position */
+    for (int i = 0; i < 9; ++i) {
+        uint8_t q[3] = { 0, 0, 0 };
+        for (int j = 0; j < 9; ++j) {
+            uint8_t d = (uint8_t)((j == i ? 1 : 0) ^ q[2]);
+            q[2] = q[1] ^ gmul(14, d);
+            q[1] = q[0] ^ gmul(56, d);
+            q[0] = gmul(64, d);
+        }
+        if (!q[0]) continue;
+        for (int e = 1; e < 256; ++e)
+            if (gmul((uint8_t)e, q[2]) == s[0] && gmul((uint8_t)e, q[1]) == s[1] && gmul((uint8_t)e, q[0]) == s[2]) { lc[i] ^= (uint8_t)e; return 1; }
+    }
+    return -1;
 }
 
 uint16_t dmr_crc_ccitt(const uint8_t *d, size_t n)
@@ -299,7 +336,10 @@ static int decode_data_burst(dmr_rx_t *rx, const pend_t *it, int pol, const uint
     dmr_evt_t e;
     switch (dt) {
     case 1: case 2:
-        if (dmr_bptc19696_decode(info, lc) < 0 || !dmr_rs129_check(lc, dt == 1 ? 0x96 : 0x99)) { rx->st.lc_bad++; break; }
+        if (dmr_bptc19696_decode(info, lc) < 0) { rx->st.lc_bad++; break; }
+        { const int rf = dmr_rs129_fix(lc, dt == 1 ? 0x96 : 0x99);
+          if (rf < 0) { rx->st.lc_bad++; break; }
+          if (rf > 0) rx->st.lc_rs_fixed++; }
         rx->st.lc_ok++;
         evt_init(rx, &e, dt == 1 ? DMR_EVT_VOICE_LC : DMR_EVT_TERMINATOR, bs, slot);
         e.data_type = (uint8_t)dt; lc_fields(&e, lc);
@@ -546,11 +586,25 @@ static void design(float *h, int n, float fc, float fs)
     for (int i = 0; i < n; ++i) h[i] = (float)(h[i] / sum);
 }
 
+#define AFC_MAX 7000.0f
+static void afc_set(dmr_rx_t *rx, float hz)
+{
+    if (hz > AFC_MAX) hz = AFC_MAX;
+    if (hz < -AFC_MAX) hz = -AFC_MAX;
+    rx->afc_hz = hz;
+    const double w = -2.0 * M_PI * (double)hz / 32000.0;      /* mix the carrier at +hz down to 0 */
+    rx->nco_dc = (float)cos(w); rx->nco_ds = (float)sin(w);
+    if (rx->nco_c == 0 && rx->nco_s == 0) { rx->nco_c = 1; rx->nco_s = 0; }
+}
+
 void dmr_rx_reset(dmr_rx_t *rx)
 {
     memset(rx->ch_i, 0, sizeof rx->ch_i); memset(rx->ch_q, 0, sizeof rx->ch_q);
     memset(rx->po_d, 0, sizeof rx->po_d);
     rx->pi = rx->pq = rx->yprev = 0; rx->have_prev = 0; rx->t3 = 0; rx->m = 0;
+    rx->afc_sum = 0; rx->afc_n = 0; rx->afc_idle = 0; rx->afc_k = 0; rx->afc_ok0 = rx->st.bursts_ok;
+    rx->afc_once = 0; rx->afc_good_hz = 0;                       /* a new dial frequency: the old offset means nothing */
+    afc_set(rx, 0);
     memset(rx->ph, 0, sizeof rx->ph); memset(&rx->cand, 0, sizeof rx->cand); memset(rx->pend, 0, sizeof rx->pend);
     memset(rx->call, 0, sizeof rx->call); memset(rx->emb, 0, sizeof rx->emb); rx->chain_n[0] = rx->chain_n[1] = 0; rx->last_n[0] = rx->last_n[1] = 0;
     rx->cc = -1; rx->have_sync = 0; rx->inv = 0; rx->tc_ref = -1; rx->tc_conf = 0;
@@ -564,6 +618,7 @@ dmr_rx_t *dmr_rx_create(float fs_hz, dmr_cb_t cb, void *user)
     rx->cb = cb; rx->user = user;
     design(rx->ch_h, CH_TAPS, 4200.f, 32000.f);
     design(rx->po_h, PO_TAPS, 2400.f, 32000.f);
+    rx->nco_c = 1;
     dmr_rx_reset(rx);
     return rx;
 }
@@ -573,7 +628,14 @@ void dmr_rx_process(dmr_rx_t *rx, const int16_t *iq, size_t n)
 {
     for (size_t k = 0; k < n; ++k) {
         rx->st.samples++;
-        rx->ch_i[rx->ch_pos] = (float)iq[2 * k]; rx->ch_q[rx->ch_pos] = (float)iq[2 * k + 1];
+        {   /* AFC mixer: rotate by the NCO, keep its magnitude at 1 */
+            const float xi = (float)iq[2 * k], xq = (float)iq[2 * k + 1];
+            rx->ch_i[rx->ch_pos] = xi * rx->nco_c - xq * rx->nco_s;
+            rx->ch_q[rx->ch_pos] = xi * rx->nco_s + xq * rx->nco_c;
+            const float nc = rx->nco_c * rx->nco_dc - rx->nco_s * rx->nco_ds, ns = rx->nco_c * rx->nco_ds + rx->nco_s * rx->nco_dc;
+            const float g = 1.5f - 0.5f * (nc * nc + ns * ns);
+            rx->nco_c = nc * g; rx->nco_s = ns * g;
+        }
         float fi = 0, fq = 0;
         for (int j = 0, idx = rx->ch_pos; j < CH_TAPS; ++j) {
             fi += rx->ch_h[j] * rx->ch_i[idx]; fq += rx->ch_h[j] * rx->ch_q[idx];
@@ -583,6 +645,22 @@ void dmr_rx_process(dmr_rx_t *rx, const int16_t *iq, size_t n)
         float dre = fi * rx->pi + fq * rx->pq, dim = fq * rx->pi - fi * rx->pq;
         rx->pi = fi; rx->pq = fq;
         float d = (dre == 0 && dim == 0) ? 0 : atan2f(dim, dre);
+        rx->afc_sum += d;
+        if (++rx->afc_n >= 8192u) {                    /* every 256 ms */
+            const uint32_t okn = rx->st.bursts_ok - rx->afc_ok0;
+            rx->afc_ok0 = rx->st.bursts_ok;
+            if (okn >= 3u) {                           /* locked: pull the NCO onto the mean frequency */
+                const float off = (float)(rx->afc_sum / rx->afc_n * (32000.0 / (2.0 * M_PI)));
+                afc_set(rx, rx->afc_hz + 0.6f * off);
+                rx->afc_good_hz = rx->afc_hz; rx->afc_idle = 0; rx->afc_once = 1;
+            } else if (++rx->afc_idle >= (rx->afc_once ? 4u * 20u : 4u * 3u)) {   /* no bursts for 3 s (20 s once it has locked: a repeater is idle between calls): try the next offset */
+                static const float sweep[] = { 0.f, 2500.f, -2500.f, 5000.f, -5000.f, 7000.f, -7000.f };
+                rx->afc_k = (rx->afc_k + 1) % 7;
+                afc_set(rx, rx->afc_good_hz + sweep[rx->afc_k]);
+                rx->afc_idle = rx->afc_once ? 4u * 20u - 4u : 8u;      /* next one after about 1 s */
+            }
+            rx->afc_sum = 0; rx->afc_n = 0;
+        }
         rx->po_d[rx->po_pos] = d;
         float y = 0;
         for (int j = 0, idx = rx->po_pos; j < PO_TAPS; ++j) {
@@ -609,3 +687,4 @@ void dmr_rx_get_stats(const dmr_rx_t *rx, dmr_stats_t *st) { *st = rx->st; }
 int dmr_rx_colour_code(const dmr_rx_t *rx) { return rx->cc >= 0 ? rx->cc : 255; }
 uint32_t dmr_rx_ms_since_sync(const dmr_rx_t *rx) { return rx->have_sync ? now_ms(rx) - rx->last_sync_ms : 0xFFFFFFFFu; }
 int dmr_rx_inverted(const dmr_rx_t *rx) { return rx->inv; }
+int dmr_rx_afc_hz(const dmr_rx_t *rx) { return (int)rx->afc_hz; }

@@ -54,6 +54,26 @@ static void test_fec(void)
     hex_to_bits(TERM_HEX, bits, 196);
     CHECK(dmr_bptc19696_decode(bits, out) == 0 && memcmp(out, LC9, 9) == 0 && memcmp(out + 9, PAR_T, 3) == 0, "BPTC terminator");
     CHECK(dmr_rs129_check(out, 0x99), "RS(12,9) terminator mask");
+    /* one wrong byte anywhere in the 12 is repaired, two are not (they must not be "repaired" into something else) */
+    {
+        int fixed_all = 1;
+        uint8_t good[12]; memcpy(good, LC9, 9); memcpy(good + 9, PAR_H, 3);
+        for (int i = 0; i < 12; ++i)
+            for (int e = 1; e < 256; e += 37) {
+                uint8_t w[12]; memcpy(w, good, 12); w[i] ^= (uint8_t)e;
+                if (dmr_rs129_fix(w, 0x96) != 1 || memcmp(w, good, 12) != 0) fixed_all = 0;
+            }
+        CHECK(fixed_all, "RS(12,9): one wrong byte (any position) is repaired");
+        uint8_t w[12]; memcpy(w, good, 12);
+        CHECK(dmr_rs129_fix(w, 0x96) == 0, "RS(12,9): a valid word is left alone");
+        int wrong = 0;
+        for (int i = 0; i < 12; ++i)
+            for (int j = i + 1; j < 12; ++j) {
+                memcpy(w, good, 12); w[i] ^= 0x55; w[j] ^= 0xA3;
+                if (dmr_rs129_fix(w, 0x96) >= 0 && memcmp(w, good, 12) == 0) wrong++;     /* "fixed" back to the original from two errors: impossible */
+            }
+        CHECK(wrong == 0, "RS(12,9): two wrong bytes are not turned into the original");
+    }
     /* 1 and 2 bit errors (different rows / columns) are repaired */
     hex_to_bits(HDR_HEX, bits, 196);
     bits[17] ^= 1;

@@ -2296,9 +2296,9 @@ int main(void)
             if (s_dmr) {
                 dmr_stats_t st; dmr_rx_get_stats(s_dmr, &st);
                 const uint32_t ago = dmr_rx_ms_since_sync(s_dmr);
-                rtt_printf("dmr: %s, CC %d%s, sync BS data %lu voice %lu, bursts ok %lu bad %lu, LC ok %lu bad %lu, CSBK ok %lu bad %lu, calls %lu, ring overruns %lu\n",
+                rtt_printf("dmr: %s, CC %d%s, AFC %+d Hz, LC fixed %lu, sync BS data %lu voice %lu, bursts ok %lu bad %lu, LC ok %lu bad %lu, CSBK ok %lu bad %lu, calls %lu, ring overruns %lu\n",
                            ago < 2000u ? "SYNC" : "searching", dmr_rx_colour_code(s_dmr) == 255 ? -1 : dmr_rx_colour_code(s_dmr),
-                           dmr_rx_inverted(s_dmr) ? " inverted" : "", (unsigned long)st.sync_bs_data, (unsigned long)st.sync_bs_voice,
+                           dmr_rx_inverted(s_dmr) ? " inverted" : "", dmr_rx_afc_hz(s_dmr), (unsigned long)st.lc_rs_fixed, (unsigned long)st.sync_bs_data, (unsigned long)st.sync_bs_voice,
                            (unsigned long)st.bursts_ok, (unsigned long)st.bursts_bad, (unsigned long)st.lc_ok, (unsigned long)st.lc_bad,
                            (unsigned long)st.csbk_ok, (unsigned long)st.csbk_bad, (unsigned long)st.calls, (unsigned long)sonde_iq_take_overruns(&s_siq));
                 if (s_dmrv) {

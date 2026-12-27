@@ -69,6 +69,7 @@ typedef struct {
     uint32_t lc_ok, lc_bad;      /* LC blocks (header / terminator / embedded) that passed / failed the check */
     uint32_t csbk_ok, csbk_bad;
     uint32_t dt[16];             /* data bursts by data type */
+    uint32_t lc_rs_fixed;        /* LCs saved by the Reed-Solomon one-byte correction */
     uint32_t voice_chains;       /* voice syncs that started a chain */
     uint32_t voice_calls;        /* chains confirmed by the EMB of the next burst */
     uint32_t voice_frames;       /* AMBE+2 frames handed to the voice callback */
@@ -89,10 +90,12 @@ void   dmr_rx_get_stats(const dmr_rx_t *rx, dmr_stats_t *st);
 int    dmr_rx_colour_code(const dmr_rx_t *rx);
 uint32_t dmr_rx_ms_since_sync(const dmr_rx_t *rx);
 /* 1 if the last sync found had the inverted polarity (I/Q swapped or inverted deviation). */
+int    dmr_rx_afc_hz(const dmr_rx_t *rx);       /* frequency correction applied by the AFC, Hz (the repeater is at dial + this) */
 int    dmr_rx_inverted(const dmr_rx_t *rx);
 
 /* Exposed for tests. */
 int  dmr_bptc19696_decode(const uint8_t in[196], uint8_t out[12]);       /* returns bits corrected, -1 if not converged */
+int  dmr_rs129_fix(uint8_t lc[12], uint8_t mask);                 /* repairs one wrong byte: 0 valid, 1 repaired, -1 no */
 int  dmr_rs129_check(const uint8_t lc[12], uint8_t mask);                /* 1 if the 3 check bytes = RS parity ^ mask */
 uint16_t dmr_crc_ccitt(const uint8_t *d, size_t n);
 const uint32_t *dmr_test_golay(void);                                    /* the 256 slot-type codewords */
