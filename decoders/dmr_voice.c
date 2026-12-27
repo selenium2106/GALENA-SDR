@@ -5,13 +5,18 @@
 #include <string.h>
 #include <math.h>
 
-#define RING 8192u                 /* 16 kHz samples (int16) = 512 ms; power of two */
+#define RING 16384u                /* 16 kHz samples (int16) = 1024 ms; power of two */
 /* The 3 frames of a burst arrive together every 60 ms, and the main loop (display, USB, the vocoder itself) can be busy for tens of ms:
  * start playing with 150 ms in hand, and after running dry wait for 100 ms again. Costs 150 ms of delay, which is fine for listening. */
 #define PREFILL 2400u
 #define REFILL  1600u
 #define P25_PREFILL 4000u         /* P25: an LDU brings 180 ms at once, every 180 ms */
 #define P25_REFILL  3200u
+/* overflow guard margin (push_pcm): how far the producer may run ahead of the consumer before a frame is dropped instead of
+ * queued. DMR's bursts are small (3 frames = 960 samples) so a thin margin is enough; a P25 LDU lands all 9 frames (2880
+ * samples) at once, so P25 needs enough headroom left under RING for a whole LDU to arrive without tripping the guard. */
+#define DROP_MARGIN 400u
+#define P25_DROP_MARGIN 3200u
 #define GAIN 0.7f                  /* output level: speech peaks stay below full scale (the host test measures it) */
 
 struct dmr_voice {
@@ -69,7 +74,8 @@ static void push_pcm(dmr_voice_t *v, const float *pcm)
     }
     /* 8 kHz -> 16 kHz (linear interpolation), into the ring; drop the frame if the consumer fell behind a whole ring */
     uint32_t w = v->w;
-    if (w - v->r > RING - 400u) { v->drops++; return; }                    /* the consumer is far behind: drop the frame, do not wrap */
+    const uint32_t margin = v->p25 ? P25_DROP_MARGIN : DROP_MARGIN;
+    if (w - v->r > RING - margin) { v->drops++; return; }                  /* the consumer is far behind: drop the frame, do not wrap */
     for (int i = 0; i < 160; ++i) {
         float x = pcm[i] * (GAIN / 32768.0f * 7.0f);
         { const float ax = fabsf(x); if (ax > 0.7f) x = copysignf(0.7f + 0.3f * tanhf((ax - 0.7f) * (1.0f / 0.3f)), x); }   /* soft limiter: no hard clipping */
