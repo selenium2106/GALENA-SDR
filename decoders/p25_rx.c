@@ -171,27 +171,19 @@ uint16_t p25_crc16(const uint8_t *d, size_t n)
 
 /* TSBK block: 196 bits, de-interleaved into 49 four-bit words, rate 1/2 trellis (4 states, state = the last dibit) */
 static const uint8_t T_NEXT[4][4] = { {2, 12, 1, 15}, {14, 0, 13, 3}, {9, 7, 10, 4}, {5, 11, 6, 8} };
-static uint8_t t_tab[196];
-static int t_tab_ready;
-static void trellis_tab(void)
+/* the 196 bits are read 4 at a time: 0..3, 52..55, 100..103, 148..151, then 4..7, 56..59 ... and finally 48..51 (OP25 / wireshark p25cai) */
+static inline unsigned t_pos(unsigned k)
 {
-    /* the 196 bits are read 4 at a time: 0..3, 52..55, 100..103, 148..151, then 4..7, 56..59 ... and finally 48..51 (OP25 / wireshark p25cai) */
     static const uint8_t base[4] = { 0, 52, 100, 148 };
-    int k = 0;
-    for (int row = 0; row < 12; ++row)
-        for (int col = 0; col < 4; ++col)
-            for (int i = 0; i < 4; ++i) t_tab[k++] = (uint8_t)(base[col] + row * 4 + i);
-    t_tab[192] = 48; t_tab[193] = 49; t_tab[194] = 50; t_tab[195] = 51;
-    t_tab_ready = 1;
+    return k < 192 ? base[(k >> 2) & 3] + (k >> 4) * 4 + (k & 3) : 48 + (k - 192);
 }
 
 int p25_tsbk_trellis(const uint8_t bits[196], uint8_t out[12])
 {
-    if (!t_tab_ready) trellis_tab();
     int pm[4] = { 0, 1000, 1000, 1000 };
     uint8_t from[49][4];
     for (int k = 0; k < 49; ++k) {
-        const uint8_t cw = (uint8_t)((bits[t_tab[4 * k]] << 3) | (bits[t_tab[4 * k + 1]] << 2) | (bits[t_tab[4 * k + 2]] << 1) | bits[t_tab[4 * k + 3]]);
+        const uint8_t cw = (uint8_t)((bits[t_pos(4 * k)] << 3) | (bits[t_pos(4 * k + 1)] << 2) | (bits[t_pos(4 * k + 2)] << 1) | bits[t_pos(4 * k + 3)]);
         int nm[4] = { 100000, 100000, 100000, 100000 };
         for (int s = 0; s < 4; ++s)
             for (int j = 0; j < 4; ++j) {

@@ -162,7 +162,11 @@ static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
 static dmr_rx_t *s_dmr;
 static p25_rx_t *s_p25;
-static p25_follow_t s_pf;                      /* P25 trunk following (one tuner): control channel <-> voice channel */
+/* the DMR / P25 decoders' small state lives on the heap (DTCM is full): the screen / log repeat filters and the P25 follower */
+typedef struct { char t[8][48]; uint32_t ms[8]; unsigned n; } recent_t;
+typedef struct { recent_t log_r, ui_r; p25_follow_t pf; } dgstate_t;
+static dgstate_t *s_dg;
+#define s_pf (s_dg->pf)                        /* P25 trunk following (one tuner): control channel <-> voice channel */
 static uint32_t s_pf_expect;                   /* the dial the follower set: anything else is the user tuning */
 static int s_pf_afc, s_pf_cc_afc; static bool s_pf_afc_pending;
 static dmr_voice_t *volatile s_dmrv;         /* DMR voice (heap, with the decoder): the audio ISR pulls its 16 kHz speech */
@@ -578,6 +582,7 @@ static void sonde_stop(void)
     }
     dmr_rx_destroy(s_dmr); s_dmr = NULL;
     p25_rx_destroy(s_p25); s_p25 = NULL;
+    free(s_dg); s_dg = NULL;
     for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
     free(s_ais_names); s_ais_names = NULL;
     siq_stop();
@@ -615,7 +620,6 @@ static void on_dmr_voice(const uint8_t fr[4][24], int slot, void *user)
 }
 
 /* "was this text shown in the last hold_ms?" over the last 8 distinct texts of a ring; records it when it was not */
-typedef struct { char t[8][48]; uint32_t ms[8]; unsigned n; } recent_t;
 static bool recent_seen(recent_t *r, const char *text, uint32_t hold_ms)
 {
     const uint32_t now = board_millis();
@@ -632,7 +636,8 @@ static void on_dmr(const dmr_evt_t *e, void *u)
     /* A control channel repeats a handful of messages all the time, and each screen redraw costs the main loop (in a first test it was
      * enough to overflow the I/Q ring): the serial log gets each distinct message once every 3 s, and the screen gets one line per
      * slot and message type (opcode) every 60 s. Calls, call ends and "CC n" lines always get through (3 s). */
-    static recent_t log_r, ui_r;
+    if (!s_dg) return;
+    recent_t *const log_r = &s_dg->log_r, *const ui_r = &s_dg->ui_r;
     char b[48], k[48];
     if (e->kind == DMR_EVT_VOICE_LC) {
         snprintf(b, sizeof b, "S%u %s%lu < %lu", (unsigned)e->slot, e->group ? "TG " : "ID ", (unsigned long)e->dst, (unsigned long)e->src);
@@ -649,8 +654,8 @@ static void on_dmr(const dmr_evt_t *e, void *u)
     }
     if (e->kind == DMR_EVT_CSBK) snprintf(k, sizeof k, "S%u CSBK %02x", (unsigned)e->slot, (unsigned)e->flco);
     else snprintf(k, sizeof k, "%s", b);
-    if (!recent_seen(&ui_r, k, e->kind == DMR_EVT_CSBK ? 60000u : 3000u)) ui_decode_line(b);
-    if (!recent_seen(&log_r, b, 3000u))
+    if (!recent_seen(ui_r, k, e->kind == DMR_EVT_CSBK ? 60000u : 3000u)) ui_decode_line(b);
+    if (!recent_seen(log_r, b, 3000u))
         rtt_printf("DMR CC %u %s%s: %s%s%s\n", (unsigned)e->cc, e->bs ? "BS" : "MS", e->embedded ? " emb" : "", b,
                    e->emergency ? " EMERGENCY" : "", e->encrypted ? " ENCRYPTED" : "");
 }
@@ -668,7 +673,8 @@ static void on_p25_voice(const uint8_t fr[8][23], void *user)
 static void on_p25(const p25_evt_t *e, void *u)
 {
     (void)u;
-    static recent_t log_r, ui_r;
+    if (!s_dg) return;
+    recent_t *const log_r = &s_dg->log_r, *const ui_r = &s_dg->ui_r;
     static uint8_t enc_svc, enc_alg;              /* encrypted by the link control's service options / by the LDU2 algorithm id */
     char b[48], k[24];
     uint32_t ui_hold = 3000u;
@@ -699,8 +705,8 @@ static void on_p25(const p25_evt_t *e, void *u)
     }
     if (s_dmrv && (e->kind == P25_EVT_CALL || e->kind == P25_EVT_ENC || e->kind == P25_EVT_END)) dmr_voice_set_muted(s_dmrv, 1, enc_svc || enc_alg);
     p25_follow_event(&s_pf, e, board_millis());
-    if (show && !recent_seen(&ui_r, k[0] ? k : b, ui_hold)) ui_decode_line(b);
-    if (!recent_seen(&log_r, b, e->kind == P25_EVT_TSBK ? 20000u : 3000u))
+    if (show && !recent_seen(ui_r, k[0] ? k : b, ui_hold)) ui_decode_line(b);
+    if (!recent_seen(log_r, b, e->kind == P25_EVT_TSBK ? 20000u : 3000u))
         rtt_printf("P25 NAC %03x: %s%s\n", (unsigned)e->nac, e->kind == P25_EVT_TSBK ? "" : "", b);
 }
 
@@ -1157,8 +1163,9 @@ static bool pocsag_start(void)
 static bool dmr_start(void)
 {
     sonde_stop();
+    s_dg = calloc(1, sizeof *s_dg);
     s_dmr = dmr_rx_create((float)SONDE_IQ_FS_OUT, on_dmr, NULL);
-    if (!s_dmr || !siq_start(false)) { sonde_stop(); return false; }
+    if (!s_dg || !s_dmr || !siq_start(false)) { sonde_stop(); return false; }
     dmr_voice_t *v = dmr_voice_create();            /* no memory: the decoder still works without voice */
     if (v) {
         dmr_voice_set_mode(v, s_set.dmr_voice);
@@ -1171,8 +1178,9 @@ static bool dmr_start(void)
 static bool p25_start(void)
 {
     sonde_stop();
+    s_dg = calloc(1, sizeof *s_dg);
     s_p25 = p25_rx_create((float)SONDE_IQ_FS_OUT, on_p25, NULL);
-    if (!s_p25 || !siq_start(false)) { sonde_stop(); return false; }
+    if (!s_dg || !s_p25 || !siq_start(false)) { sonde_stop(); return false; }
     p25_follow_init(&s_pf, s_set.p25_follow, s_set.freq_hz); s_pf_expect = s_set.freq_hz; s_pf_afc_pending = false;
     dmr_voice_t *v = dmr_voice_create();            /* no memory: the decoder still works without voice */
     if (v) {
