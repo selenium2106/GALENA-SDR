@@ -357,6 +357,7 @@ static const char *const BAUDN[] = { "45.45", "50", "75" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
 
 static const char *const DMRVN[4] = { "OFF", "AUTO", "SLOT 1", "SLOT 2" };
+static const char *const P25FN[3] = { "OFF", "CLEAR", "ALL" };
 static const char *const PFN[5] = { "AUTO", "10 fps", "15 fps", "20 fps", "30 fps" };
 static const tile_t T_HARD[] = {
     { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
@@ -377,6 +378,7 @@ static const tile_t T_HARD[] = {
     { "DC reject",   T_TOGGLE, 1, F(dc_reject), 0, 1, 1, ONOFF, NULL, 0 },        /* hides the tuner's DC spike in the spectrum and waterfall */
     { "Pan rate",    T_ENUM,   1, F(pan_fps), 0, 4, 1, PFN, NULL, 0 },        /* panorama frames per second (NORMAL power); lower = less load / noise */
     { "DMR voice",T_ENUM,   1, F(dmr_voice), 0, 3, 1, DMRVN, NULL, 0 },      /* DMR decoder: listen to a slot (AMBE+2 vocoder) */
+    { "P25 follow",T_ENUM,  1, F(p25_follow), 0, 2, 1, P25FN, NULL, 0 },      /* P25 decoder: follow voice grants (CLEAR = skip encrypted) */
     { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
 };
 static const char *const VCN[4] = { "OFF", "LOW", "MID", "HIGH" };
@@ -538,7 +540,7 @@ static const tile_t T_E_MORE[12] = {
     { "Freq color", T_TOGGLE, 1, F(freq_prop), 0, 1, 1, ONOFF, NULL, 0 },
 };
 static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
-                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "LRPT", "DMR" };
+                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "LRPT", "DMR", "P25" };
 
 static const tile_t *tiles(view_t v, int *n)
 {
