@@ -32,8 +32,9 @@ typedef struct {
 
 typedef struct { uint8_t active, p, pol, type, d; uint32_t last_n, best_n, best_cnt; } cand_t;
 
-enum { PK_SYNC = 1, PK_EMB };
-typedef struct { uint8_t used, kind, p, pol, type, k, slot; uint32_t S, need, n; } pend_t;
+enum { PK_SYNC = 1, PK_VOICE };
+/* PK_VOICE: the next burst of a voice call on one slot (k = 0 frame A with a sync, 1..5 = B..F with an EMB), 288 dibits after the last */
+typedef struct { uint8_t used, kind, p, pol, type, k, slot, miss, conf; uint32_t S, need, n; } pend_t;
 
 typedef struct { uint8_t valid; uint8_t flco; uint32_t src, dst, last_ms; } call_t;
 typedef struct { uint8_t ok[4]; uint32_t frag[4]; uint8_t slot; } emb_t;
@@ -43,6 +44,11 @@ struct dmr_rx {
     float ch_i[CH_TAPS], ch_q[CH_TAPS], ch_h[CH_TAPS]; int ch_pos;
     float po_d[PO_TAPS], po_h[PO_TAPS]; int po_pos;
     float pi, pq, yprev; int have_prev;
+    /* AFC: a complex mixer in front of the channel filter. The dial can be several kHz off the repeater (the filter only passes about
+     * +-2 kHz): while locked it follows the mean of the FM discriminator, and with no sync for a while it searches around the last good value. */
+    float nco_c, nco_s, nco_dc, nco_ds;       /* rotator state and per-sample step */
+    float afc_hz, afc_good_hz;                /* current correction / last one that gave sync */
+    double afc_sum; uint32_t afc_n, afc_ok0, afc_idle; int afc_k, afc_once;   /* afc_once: it has locked since the last retune */
     uint32_t t3;                      /* time of the next 48 kHz output, in thirds of an input sample */
     uint32_t m;                       /* input sample index */
     uint32_t n48;
@@ -55,6 +61,10 @@ struct dmr_rx {
     int inv;
     call_t call[2];
     emb_t emb[2];
+    dmr_voice_cb_t vcb; void *vuser;
+    uint8_t held[2][3][4][24]; uint8_t held_ok[2];   /* frames of burst A waiting for the confirmation */
+    uint32_t last_n[2];               /* tick of the last voice burst handed over per slot: several sync candidates / chains must not repeat it */
+    uint32_t chain_n[2];              /* tick of the next expected burst of the voice chain on slot 1 / 2, 0 = no chain */
     dmr_stats_t st;
 };
 
@@ -155,6 +165,38 @@ int dmr_rs129_check(const uint8_t lc[12], uint8_t mask)
         p[0] = gmul(64, d);
     }
     return lc[9] == (uint8_t)(p[2] ^ mask) && lc[10] == (uint8_t)(p[1] ^ mask) && lc[11] == (uint8_t)(p[0] ^ mask);
+}
+
+/* RS(12,9) has 3 check bytes: one wrong byte can be corrected. 0 = valid, 1 = one byte repaired in lc[], -1 = no (or more than one error). */
+int dmr_rs129_fix(uint8_t lc[12], uint8_t mask)
+{
+    uint8_t p[3] = { 0, 0, 0 };
+    for (int i = 0; i < 9; ++i) {
+        uint8_t d = lc[i] ^ p[2];
+        p[2] = p[1] ^ gmul(14, d);
+        p[1] = p[0] ^ gmul(56, d);
+        p[0] = gmul(64, d);
+    }
+    const uint8_t s[3] = { (uint8_t)(p[2] ^ mask ^ lc[9]), (uint8_t)(p[1] ^ mask ^ lc[10]), (uint8_t)(p[0] ^ mask ^ lc[11]) };
+    if (!s[0] && !s[1] && !s[2]) return 0;
+    /* an error in a check byte shows up directly in the syndrome */
+    if (s[0] && !s[1] && !s[2]) { lc[9] ^= s[0]; return 1; }
+    if (!s[0] && s[1] && !s[2]) { lc[10] ^= s[1]; return 1; }
+    if (!s[0] && !s[1] && s[2]) { lc[11] ^= s[2]; return 1; }
+    /* an error e in data byte i gives s = e * (check bytes of a lone byte i): try each position */
+    for (int i = 0; i < 9; ++i) {
+        uint8_t q[3] = { 0, 0, 0 };
+        for (int j = 0; j < 9; ++j) {
+            uint8_t d = (uint8_t)((j == i ? 1 : 0) ^ q[2]);
+            q[2] = q[1] ^ gmul(14, d);
+            q[1] = q[0] ^ gmul(56, d);
+            q[0] = gmul(64, d);
+        }
+        if (!q[0]) continue;
+        for (int e = 1; e < 256; ++e)
+            if (gmul((uint8_t)e, q[2]) == s[0] && gmul((uint8_t)e, q[1]) == s[1] && gmul((uint8_t)e, q[0]) == s[2]) { lc[i] ^= (uint8_t)e; return 1; }
+    }
+    return -1;
 }
 
 uint16_t dmr_crc_ccitt(const uint8_t *d, size_t n)
@@ -294,7 +336,10 @@ static int decode_data_burst(dmr_rx_t *rx, const pend_t *it, int pol, const uint
     dmr_evt_t e;
     switch (dt) {
     case 1: case 2:
-        if (dmr_bptc19696_decode(info, lc) < 0 || !dmr_rs129_check(lc, dt == 1 ? 0x96 : 0x99)) { rx->st.lc_bad++; break; }
+        if (dmr_bptc19696_decode(info, lc) < 0) { rx->st.lc_bad++; break; }
+        { const int rf = dmr_rs129_fix(lc, dt == 1 ? 0x96 : 0x99);
+          if (rf < 0) { rx->st.lc_bad++; break; }
+          if (rf > 0) rx->st.lc_rs_fixed++; }
         rx->st.lc_ok++;
         evt_init(rx, &e, dt == 1 ? DMR_EVT_VOICE_LC : DMR_EVT_TERMINATOR, bs, slot);
         e.data_type = (uint8_t)dt; lc_fields(&e, lc);
@@ -348,30 +393,99 @@ static void lc_embedded(dmr_rx_t *rx, int slot_idx, int bs)
     emit_call(rx, &e);
 }
 
-static void decode_emb(dmr_rx_t *rx, const pend_t *it)
+/* DMR AMBE interleave schedule: dibit i of a 36-dibit voice frame goes to bit 1 -> ambe_fr[W[i]][X[i]], bit 0 -> ambe_fr[Y[i]][Z[i]]
+ * (the layout DSD uses for DMR, ETSI TS 102 361-1 annex B; DSD is ISC licensed, (C) 2010 DSD Author). */
+static const uint8_t V_W[36] = { 0,1,0,1,0,1, 0,1,0,1,0,1, 0,1,0,1,0,1, 0,1,0,1,0,2, 0,2,0,2,0,2, 0,2,0,2,0,2 };
+static const uint8_t V_X[36] = { 23,10,22,9,21,8, 20,7,19,6,18,5, 17,4,16,3,15,2, 14,1,13,0,12,10, 11,9,10,8,9,7, 8,6,7,5,6,4 };
+static const uint8_t V_Y[36] = { 0,2,0,2,0,2, 0,2,0,3,0,3, 1,3,1,3,1,3, 1,3,1,3,1,3, 1,3,1,3,1,3, 1,3,1,3,1,3 };
+static const uint8_t V_Z[36] = { 5,3,4,2,3,1, 2,0,1,13,0,12, 22,11,21,10,20,9, 19,8,18,7,17,6, 16,5,15,4,14,3, 13,2,12,1,11,0 };
+
+/* the three AMBE+2 frames (72 bits each) of the burst whose mid field ends at counter S: frame 1 = dibits 0..35 of the first half,
+ * frame 2 = its last 18 + the first 18 of the second half (it straddles the mid field), frame 3 = the last 36 */
+static void extract_voice(dmr_rx_t *rx, int p, int pol, uint32_t S, uint8_t fr[3][4][24])
 {
+    memset(fr, 0, 3 * 4 * 24);
+    for (int i = 0; i < 36; ++i) {
+        uint8_t d1 = dib(rx, p, S - 78 + (uint32_t)i, pol);
+        fr[0][V_W[i]][V_X[i]] = d1 >> 1; fr[0][V_Y[i]][V_Z[i]] = d1 & 1;
+        uint8_t d3 = dib(rx, p, S + 18 + (uint32_t)i, pol);
+        fr[2][V_W[i]][V_X[i]] = d3 >> 1; fr[2][V_Y[i]][V_Z[i]] = d3 & 1;
+        uint8_t d2 = i < 18 ? dib(rx, p, S - 78 + 36 + (uint32_t)i, pol) : dib(rx, p, S + (uint32_t)(i - 18), pol);
+        fr[1][V_W[i]][V_X[i]] = d2 >> 1; fr[1][V_Y[i]][V_Z[i]] = d2 & 1;
+    }
+}
+
+static void emit_voice(dmr_rx_t *rx, int p, int pol, uint32_t S, int slot)
+{
+    if (!rx->vcb) return;
+    uint8_t fr[3][4][24];
+    extract_voice(rx, p, pol, S, fr);
+    for (int f = 0; f < 3; ++f) rx->vcb(fr[f], slot, rx->vuser);
+    rx->st.voice_frames += 3;
+}
+
+static void schedule_voice(dmr_rx_t *rx, int p, int pol, int type, int k, int slot, uint32_t S, uint32_t n, int miss, int conf)
+{
+    for (int i = 0; i < 8; ++i) if (!rx->pend[i].used) {
+        pend_t *q = &rx->pend[i];
+        q->used = 1; q->kind = PK_VOICE; q->p = (uint8_t)p; q->pol = (uint8_t)pol; q->type = (uint8_t)type; q->k = (uint8_t)k;
+        q->slot = (uint8_t)slot; q->miss = (uint8_t)miss; q->conf = (uint8_t)conf; q->S = S; q->need = S + 54u; q->n = n;
+        rx->chain_n[slot == 2 ? 1 : 0] = n;
+        return;
+    }
+}
+
+/* one burst of a voice call: check its mid field (sync for frame A, EMB for B..F), collect the embedded LC, hand the AMBE frames over,
+ * and expect the next burst of this slot 288 dibits later. Stops after 4 bursts in a row that do not look like voice. */
+static void decode_vframe(dmr_rx_t *rx, const pend_t *it)
+{
+    int si = it->slot == 2 ? 1 : 0;
+    if (rx->last_n[si] && (int32_t)(it->n - rx->last_n[si]) > -700 && (int32_t)(it->n - rx->last_n[si]) < 700) return;   /* another chain has this burst: drop this one */
     uint8_t b[48];
     for (int k = 0; k < 24; ++k) {
         uint8_t d = dib(rx, it->p, it->S - 24 + (uint32_t)k, it->pol);
         b[2 * k] = d >> 1; b[2 * k + 1] = d & 1;
     }
-    uint32_t w = 0;
-    for (int i = 0; i < 8; ++i) w = w << 1 | b[i];
-    for (int i = 0; i < 8; ++i) w = w << 1 | b[40 + i];
-    int data, si = it->slot == 2 ? 1 : 0;
+    int ok = 0;
     emb_t *s = &rx->emb[si];
-    if (qr_decode(w, &data) < 0) { if (it->k >= 1 && it->k <= 4) s->ok[it->k - 1] = 0; return; }
-    if (rx->cc >= 0 && (data >> 3) != rx->cc) { if (it->k >= 1 && it->k <= 4) s->ok[it->k - 1] = 0; return; }
-    rx->st.emb_ok++;
-    if (rx->cc < 0) rx->cc = data >> 3;
-    int lcss = data & 3;
-    if (it->k >= 1 && it->k <= 4) {
-        static const uint8_t want[4] = { 1, 3, 3, 2 };
-        uint32_t f = 0;
-        for (int i = 0; i < 32; ++i) f = f << 1 | b[8 + i];
-        s->frag[it->k - 1] = f; s->ok[it->k - 1] = lcss == want[it->k - 1];
-        if (it->k == 4 && s->ok[0] && s->ok[1] && s->ok[2] && s->ok[3]) lc_embedded(rx, si, it->type == S_BSV);
+    if (it->k == 0) {
+        uint64_t w = 0; for (int i = 0; i < 48; ++i) w = w << 1 | b[i];
+        ok = __builtin_popcountll(w ^ SYNC_W[it->type == S_BSV || it->type == S_BSD ? S_BSV : S_MSV]) <= 8;
+        if (ok) memset(s, 0, sizeof *s), s->slot = it->slot;
+    } else {
+        uint32_t w = 0;
+        for (int i = 0; i < 8; ++i) w = w << 1 | b[i];
+        for (int i = 0; i < 8; ++i) w = w << 1 | b[40 + i];
+        int data;
+        if (qr_decode(w, &data) >= 0 && (rx->cc < 0 || (data >> 3) == rx->cc)) {
+            ok = 1;
+            rx->st.emb_ok++;
+            if (rx->cc < 0) rx->cc = data >> 3;
+            if (it->k <= 4) {
+                static const uint8_t want[4] = { 1, 3, 3, 2 };
+                uint32_t f = 0;
+                for (int i = 0; i < 32; ++i) f = f << 1 | b[8 + i];
+                s->frag[it->k - 1] = f; s->ok[it->k - 1] = (data & 3) == want[it->k - 1];
+                if (it->k == 4 && s->ok[0] && s->ok[1] && s->ok[2] && s->ok[3]) lc_embedded(rx, si, it->type == S_BSV || it->type == S_BSD);
+            }
+        } else if (it->k <= 4) s->ok[it->k - 1] = 0;
     }
+    if (!it->conf) {
+        /* first burst after a voice sync: the sync alone can be a chance match in noise or in a data channel, so the frames of burst A were
+         * held back; the EMB of burst B (a 16 bit QR code, which a chance match rarely passes) confirms the call, or the chain is dropped */
+        if (!ok) { rx->chain_n[si] = 0; rx->held_ok[si] = 0; return; }
+        if (rx->held_ok[si] && rx->vcb) {
+            for (int f = 0; f < 3; ++f) rx->vcb(rx->held[si][f], it->slot, rx->vuser);
+            rx->st.voice_frames += 3;
+        }
+        rx->held_ok[si] = 0;
+        rx->st.voice_calls++;
+    }
+    int miss = ok ? 0 : it->miss + 1;
+    if (ok || it->miss < 2) { emit_voice(rx, it->p, it->pol, it->S, it->slot); rx->last_n[si] = it->n; }
+    else if (rx->vcb) { for (int f = 0; f < 3; ++f) rx->vcb(NULL, it->slot, rx->vuser); }    /* lost burst while the chain waits: let the vocoder conceal it (keeps the timing) */
+    if (miss < 10) schedule_voice(rx, it->p, it->pol, it->type, (it->k + 1) % 6, it->slot, it->S + 288u, it->n + 2880u, miss, 1);
+    else rx->chain_n[si] = 0;
 }
 
 static void fill_bits(const dmr_rx_t *rx, const pend_t *it, int pol, uint8_t *bits, uint8_t *cach)
@@ -397,19 +511,20 @@ static void decode_burst(dmr_rx_t *rx, const pend_t *it)
     fill_bits(rx, it, pol_data, bits, cach);
     if (decode_data_burst(rx, it, pol_data, bits, cach, bs)) { if (bs) rx->st.sync_bs_data++; else rx->st.sync_ms_data++; return; }
     if (bs) rx->st.sync_bs_voice++; else rx->st.sync_ms_voice++;
-    /* voice sync = frame A of a superframe: follow frames B..F of the same slot, 288 dibits apart */
+    /* voice sync = frame A of a superframe: follow the call (frames B..F, then the next A) 288 dibits apart per slot */
     fill_bits(rx, it, pol_voice, bits, cach);
     int slot = bs ? cach_slot(rx, cach, it->n) : 0;
-    memset(&rx->emb[slot == 2 ? 1 : 0], 0, sizeof(emb_t));
-    rx->emb[slot == 2 ? 1 : 0].slot = (uint8_t)slot;
-    for (int k = 1; k <= 4; ++k) {
-        for (int i = 0; i < 8; ++i) if (!rx->pend[i].used) {
-            pend_t *q = &rx->pend[i];
-            q->used = 1; q->kind = PK_EMB; q->p = it->p; q->pol = (uint8_t)pol_voice; q->type = it->type; q->k = (uint8_t)k; q->slot = (uint8_t)slot;
-            q->S = it->S + 288u * (uint32_t)k; q->need = q->S;
-            break;
-        }
-    }
+    int si = slot == 2 ? 1 : 0;
+    uint32_t cn = rx->chain_n[si];
+    if (cn && (int32_t)(it->n - cn) > -80 && (int32_t)(it->n - cn) < 80) return;          /* the chain already covers this burst: it has/will decode it */
+    if (rx->last_n[si] && (int32_t)(it->n - rx->last_n[si]) > -700 && (int32_t)(it->n - rx->last_n[si]) < 700) return;   /* same burst seen from another candidate */
+    memset(&rx->emb[si], 0, sizeof(emb_t));
+    rx->emb[si].slot = (uint8_t)slot;
+    extract_voice(rx, it->p, pol_voice, it->S, rx->held[si]);     /* held back until burst B confirms the call */
+    rx->held_ok[si] = 1;
+    rx->st.voice_chains++;
+    rx->last_n[si] = it->n;
+    schedule_voice(rx, it->p, pol_voice, it->type, 1, slot, it->S + 288u, it->n + 2880u, 0, 0);
 }
 
 /* ---------------------------------------------------------------- 48 kHz symbol slicers */
@@ -453,7 +568,7 @@ static void tick48(dmr_rx_t *rx, float v)
     for (int i = 0; i < 8; ++i) {
         pend_t *q = &rx->pend[i];
         if (!q->used || q->p != p || (int32_t)(h->cnt - q->need) < 0) continue;
-        if (q->kind == PK_SYNC) decode_burst(rx, q); else decode_emb(rx, q);
+        if (q->kind == PK_SYNC) decode_burst(rx, q); else decode_vframe(rx, q);
         q->used = 0;
     }
 }
@@ -471,13 +586,27 @@ static void design(float *h, int n, float fc, float fs)
     for (int i = 0; i < n; ++i) h[i] = (float)(h[i] / sum);
 }
 
+#define AFC_MAX 7000.0f
+static void afc_set(dmr_rx_t *rx, float hz)
+{
+    if (hz > AFC_MAX) hz = AFC_MAX;
+    if (hz < -AFC_MAX) hz = -AFC_MAX;
+    rx->afc_hz = hz;
+    const double w = -2.0 * M_PI * (double)hz / 32000.0;      /* mix the carrier at +hz down to 0 */
+    rx->nco_dc = (float)cos(w); rx->nco_ds = (float)sin(w);
+    if (rx->nco_c == 0 && rx->nco_s == 0) { rx->nco_c = 1; rx->nco_s = 0; }
+}
+
 void dmr_rx_reset(dmr_rx_t *rx)
 {
     memset(rx->ch_i, 0, sizeof rx->ch_i); memset(rx->ch_q, 0, sizeof rx->ch_q);
     memset(rx->po_d, 0, sizeof rx->po_d);
     rx->pi = rx->pq = rx->yprev = 0; rx->have_prev = 0; rx->t3 = 0; rx->m = 0;
+    rx->afc_sum = 0; rx->afc_n = 0; rx->afc_idle = 0; rx->afc_k = 0; rx->afc_ok0 = rx->st.bursts_ok;
+    rx->afc_once = 0; rx->afc_good_hz = 0;                       /* a new dial frequency: the old offset means nothing */
+    afc_set(rx, 0);
     memset(rx->ph, 0, sizeof rx->ph); memset(&rx->cand, 0, sizeof rx->cand); memset(rx->pend, 0, sizeof rx->pend);
-    memset(rx->call, 0, sizeof rx->call); memset(rx->emb, 0, sizeof rx->emb);
+    memset(rx->call, 0, sizeof rx->call); memset(rx->emb, 0, sizeof rx->emb); rx->chain_n[0] = rx->chain_n[1] = 0; rx->last_n[0] = rx->last_n[1] = 0;
     rx->cc = -1; rx->have_sync = 0; rx->inv = 0; rx->tc_ref = -1; rx->tc_conf = 0;
 }
 
@@ -489,6 +618,7 @@ dmr_rx_t *dmr_rx_create(float fs_hz, dmr_cb_t cb, void *user)
     rx->cb = cb; rx->user = user;
     design(rx->ch_h, CH_TAPS, 4200.f, 32000.f);
     design(rx->po_h, PO_TAPS, 2400.f, 32000.f);
+    rx->nco_c = 1;
     dmr_rx_reset(rx);
     return rx;
 }
@@ -498,7 +628,14 @@ void dmr_rx_process(dmr_rx_t *rx, const int16_t *iq, size_t n)
 {
     for (size_t k = 0; k < n; ++k) {
         rx->st.samples++;
-        rx->ch_i[rx->ch_pos] = (float)iq[2 * k]; rx->ch_q[rx->ch_pos] = (float)iq[2 * k + 1];
+        {   /* AFC mixer: rotate by the NCO, keep its magnitude at 1 */
+            const float xi = (float)iq[2 * k], xq = (float)iq[2 * k + 1];
+            rx->ch_i[rx->ch_pos] = xi * rx->nco_c - xq * rx->nco_s;
+            rx->ch_q[rx->ch_pos] = xi * rx->nco_s + xq * rx->nco_c;
+            const float nc = rx->nco_c * rx->nco_dc - rx->nco_s * rx->nco_ds, ns = rx->nco_c * rx->nco_ds + rx->nco_s * rx->nco_dc;
+            const float g = 1.5f - 0.5f * (nc * nc + ns * ns);
+            rx->nco_c = nc * g; rx->nco_s = ns * g;
+        }
         float fi = 0, fq = 0;
         for (int j = 0, idx = rx->ch_pos; j < CH_TAPS; ++j) {
             fi += rx->ch_h[j] * rx->ch_i[idx]; fq += rx->ch_h[j] * rx->ch_q[idx];
@@ -508,6 +645,22 @@ void dmr_rx_process(dmr_rx_t *rx, const int16_t *iq, size_t n)
         float dre = fi * rx->pi + fq * rx->pq, dim = fq * rx->pi - fi * rx->pq;
         rx->pi = fi; rx->pq = fq;
         float d = (dre == 0 && dim == 0) ? 0 : atan2f(dim, dre);
+        rx->afc_sum += d;
+        if (++rx->afc_n >= 8192u) {                    /* every 256 ms */
+            const uint32_t okn = rx->st.bursts_ok - rx->afc_ok0;
+            rx->afc_ok0 = rx->st.bursts_ok;
+            if (okn >= 3u) {                           /* locked: pull the NCO onto the mean frequency */
+                const float off = (float)(rx->afc_sum / rx->afc_n * (32000.0 / (2.0 * M_PI)));
+                afc_set(rx, rx->afc_hz + 0.6f * off);
+                rx->afc_good_hz = rx->afc_hz; rx->afc_idle = 0; rx->afc_once = 1;
+            } else if (++rx->afc_idle >= (rx->afc_once ? 4u * 20u : 4u * 3u)) {   /* no bursts for 3 s (20 s once it has locked: a repeater is idle between calls): try the next offset */
+                static const float sweep[] = { 0.f, 2500.f, -2500.f, 5000.f, -5000.f, 7000.f, -7000.f };
+                rx->afc_k = (rx->afc_k + 1) % 7;
+                afc_set(rx, rx->afc_good_hz + sweep[rx->afc_k]);
+                rx->afc_idle = rx->afc_once ? 4u * 20u - 4u : 8u;      /* next one after about 1 s */
+            }
+            rx->afc_sum = 0; rx->afc_n = 0;
+        }
         rx->po_d[rx->po_pos] = d;
         float y = 0;
         for (int j = 0, idx = rx->po_pos; j < PO_TAPS; ++j) {
@@ -529,7 +682,9 @@ void dmr_rx_process(dmr_rx_t *rx, const int16_t *iq, size_t n)
     }
 }
 
+void dmr_rx_set_voice_cb(dmr_rx_t *rx, dmr_voice_cb_t cb, void *user) { rx->vcb = cb; rx->vuser = user; }
 void dmr_rx_get_stats(const dmr_rx_t *rx, dmr_stats_t *st) { *st = rx->st; }
 int dmr_rx_colour_code(const dmr_rx_t *rx) { return rx->cc >= 0 ? rx->cc : 255; }
 uint32_t dmr_rx_ms_since_sync(const dmr_rx_t *rx) { return rx->have_sync ? now_ms(rx) - rx->last_sync_ms : 0xFFFFFFFFu; }
 int dmr_rx_inverted(const dmr_rx_t *rx) { return rx->inv; }
+int dmr_rx_afc_hz(const dmr_rx_t *rx) { return (int)rx->afc_hz; }

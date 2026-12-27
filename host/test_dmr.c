@@ -1,5 +1,6 @@
 /* test_dmr.c — DMR decoder: self tests (no argument) and decoding of a 32 kHz int16 I/Q file (argument). */
 #include "../decoders/dmr_rx.h"
+#include "../decoders/dmr_voice.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +54,26 @@ static void test_fec(void)
     hex_to_bits(TERM_HEX, bits, 196);
     CHECK(dmr_bptc19696_decode(bits, out) == 0 && memcmp(out, LC9, 9) == 0 && memcmp(out + 9, PAR_T, 3) == 0, "BPTC terminator");
     CHECK(dmr_rs129_check(out, 0x99), "RS(12,9) terminator mask");
+    /* one wrong byte anywhere in the 12 is repaired, two are not (they must not be "repaired" into something else) */
+    {
+        int fixed_all = 1;
+        uint8_t good[12]; memcpy(good, LC9, 9); memcpy(good + 9, PAR_H, 3);
+        for (int i = 0; i < 12; ++i)
+            for (int e = 1; e < 256; e += 37) {
+                uint8_t w[12]; memcpy(w, good, 12); w[i] ^= (uint8_t)e;
+                if (dmr_rs129_fix(w, 0x96) != 1 || memcmp(w, good, 12) != 0) fixed_all = 0;
+            }
+        CHECK(fixed_all, "RS(12,9): one wrong byte (any position) is repaired");
+        uint8_t w[12]; memcpy(w, good, 12);
+        CHECK(dmr_rs129_fix(w, 0x96) == 0, "RS(12,9): a valid word is left alone");
+        int wrong = 0;
+        for (int i = 0; i < 12; ++i)
+            for (int j = i + 1; j < 12; ++j) {
+                memcpy(w, good, 12); w[i] ^= 0x55; w[j] ^= 0xA3;
+                if (dmr_rs129_fix(w, 0x96) >= 0 && memcmp(w, good, 12) == 0) wrong++;     /* "fixed" back to the original from two errors: impossible */
+            }
+        CHECK(wrong == 0, "RS(12,9): two wrong bytes are not turned into the original");
+    }
     /* 1 and 2 bit errors (different rows / columns) are repaired */
     hex_to_bits(HDR_HEX, bits, 196);
     bits[17] ^= 1;
@@ -179,18 +200,35 @@ int main(int argc, char **argv)
     double t0 = argc > 2 ? atof(argv[2]) : 0, t1 = argc > 3 ? atof(argv[3]) : 1e9;
     fseek(f, (long)(t0 * 32000) * 4, SEEK_SET);
     dmr_rx_t *rx = dmr_rx_create(32000.f, cb, NULL);
+    /* DMR_WAV=out.raw: decode the voice (slot per DMR_SLOT=0 auto,1,2) to 16 kHz int16 mono, then print the level */
+    const char *wav = getenv("DMR_WAV");
+    dmr_voice_t *vc = NULL; FILE *wf = NULL;
+    if (wav) {
+        vc = dmr_voice_create(); wf = fopen(wav, "wb");
+        const char *sl = getenv("DMR_SLOT");
+        dmr_voice_set_mode(vc, sl ? DMRV_AUTO + atoi(sl) : DMRV_AUTO);
+        dmr_rx_set_voice_cb(rx, dmr_voice_frame, vc);
+    }
     static int16_t buf[1024];
     size_t n; double t = t0;
     while (t < t1 && (n = fread(buf, 4, 256, f)) > 0) {
         g_t = t;
         dmr_rx_process(rx, buf, n);
         t += n / 32000.0;
+        if (vc) {   /* the radio's ISR pulls 16 kHz audio in step with the I/Q */
+            static float a[400]; size_t m = (size_t)(n / 2);
+            dmr_voice_pull(vc, a, m);
+            static int16_t o[400];
+            for (size_t i = 0; i < m; ++i) { float x = a[i] * 32767.f; o[i] = x > 32767 ? 32767 : x < -32767 ? -32767 : (int16_t)x; }
+            fwrite(o, 2, m, wf);
+        }
     }
     dmr_stats_t st; dmr_rx_get_stats(rx, &st);
     printf("sync BSdata %u BSvoice %u MSdata %u MSvoice %u | bursts ok %u bad %u | LC ok %u bad %u | CSBK ok %u bad %u | EMB ok %u | calls %u | CC %d%s\n",
            st.sync_bs_data, st.sync_bs_voice, st.sync_ms_data, st.sync_ms_voice, st.bursts_ok, st.bursts_bad, st.lc_ok, st.lc_bad,
            st.csbk_ok, st.csbk_bad, st.emb_ok, st.calls, dmr_rx_colour_code(rx), dmr_rx_inverted(rx) ? " (inverted)" : "");
     printf("data types:"); for (int i = 0; i < 16; ++i) if (st.dt[i]) printf(" %d:%u", i, st.dt[i]); printf("\n");
+    if (vc) { printf("voice: %u frames, %u bit errors\n", dmr_voice_frames(vc), dmr_voice_errors(vc)); fclose(wf); dmr_voice_destroy(vc); }
     dmr_rx_destroy(rx); fclose(f);
     return 0;
 }
