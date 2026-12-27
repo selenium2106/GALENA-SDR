@@ -101,6 +101,7 @@ Imágenes generadas con el simulador de pantalla del repositorio (`host/test_ui`
 | **APRS** | Paquetes de posición y mensajes (incluye Mic-E) |
 | **AIS** | Barcos en VHF marino |
 | **POCSAG** | Buscapersonas |
+| **P25** | Radio digital APCO fase 1 (convencional y troncalizado): NAC, llamadas, grupos, concesiones de canal, voz sin cifrar (las cifradas se silencian) y seguimiento de troncalizado con un solo receptor. Experimental |
 | **DMR** | Radio digital (repetidores): color code, slot, grupo y quién habla, y la voz de un slot (vocoder mbelib; ver NOTICE por las patentes). Experimental |
 | **SSTV** | Imágenes: Robot 36/72, Martin M1/M2, Scottie S1/S2/DX y PD 50 a PD 290 |
 | **MESH** | Meshtastic (LoRa), solo recepción |

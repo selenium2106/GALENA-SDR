@@ -18,6 +18,9 @@ void  dmr_voice_set_muted(dmr_voice_t *v, int slot, int muted);     /* encrypted
 void  dmr_voice_reset(dmr_voice_t *v);
 /* callback for dmr_rx_set_voice_cb: user = dmr_voice_t* */
 void  dmr_voice_frame(const uint8_t fr[4][24], int slot, void *user);
+/* P25: one IMBE frame (8 x 23 bits, as p25_rx hands it over); NULL = lost frame. user = dmr_voice_t*. The same jitter buffer and output as DMR
+ * (a voice object is used for one of the two, not both). */
+void  dmr_voice_frame_imbe(const uint8_t fr[8][23], void *user);
 /* 16 kHz mono audio for the output (-1..1); writes n samples (silence when there is no voice). Safe to call from the audio ISR
  * while dmr_voice_frame runs in the main loop (single producer / single consumer). Returns 1 while a call is being played. */
 int   dmr_voice_pull(dmr_voice_t *v, float *out, size_t n);
