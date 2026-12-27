@@ -2415,9 +2415,9 @@ int main(void)
                 if (s_dmrv) {
                     const uint32_t mhz = clock_cpu_hz() / 1000000u;
                     dmr_stats_t vst; dmr_rx_get_stats(s_dmr, &vst);
-                    rtt_printf("dmr voice: chains %lu confirmed %lu, slot %d, %lu frames (%lu concealed), %lu bit errors, vocoder %lu us/frame avg, %lu us max\n",
+                    rtt_printf("dmr voice: chains %lu confirmed %lu, slot %d, %lu frames (%lu concealed, %lu gaps), %lu bit errors, vocoder %lu us/frame avg, %lu us max\n",
                                (unsigned long)vst.voice_chains, (unsigned long)vst.voice_calls, dmr_voice_slot(s_dmrv),
-                               (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_concealed(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv),
+                               (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_concealed(s_dmrv), (unsigned long)dmr_voice_gaps(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv),
                                (unsigned long)(s_dmrv_n && mhz ? s_dmrv_sum_cyc / s_dmrv_n / mhz : 0), (unsigned long)(mhz ? s_dmrv_max_cyc / mhz : 0));
                     s_dmrv_max_cyc = s_dmrv_sum_cyc = s_dmrv_n = 0;
                 }
@@ -2433,8 +2433,8 @@ int main(void)
                            (unsigned long)st.tsbk_ok, (unsigned long)st.tsbk_bad, (unsigned long)st.grants, (unsigned long)sonde_iq_take_overruns(&s_siq));
                 if (s_dmrv) {
                     const uint32_t mhz = clock_cpu_hz() / 1000000u;
-                    rtt_printf("p25 voice: %lu frames (%lu concealed), %lu bit errors, vocoder %lu us/frame avg, %lu us max\n",
-                               (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_concealed(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv),
+                    rtt_printf("p25 voice: %lu frames (%lu concealed, %lu gaps), %lu bit errors, vocoder %lu us/frame avg, %lu us max\n",
+                               (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_concealed(s_dmrv), (unsigned long)dmr_voice_gaps(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv),
                                (unsigned long)(s_dmrv_n && mhz ? s_dmrv_sum_cyc / s_dmrv_n / mhz : 0), (unsigned long)(mhz ? s_dmrv_max_cyc / mhz : 0));
                     s_dmrv_max_cyc = s_dmrv_sum_cyc = s_dmrv_n = 0;
                 }

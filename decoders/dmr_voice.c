@@ -25,7 +25,7 @@ struct dmr_voice {
     int playing;                   /* ISR side: prefill reached */
     int primed;                    /* a call is in progress: refill with less after an underrun */
     float last;                    /* last 8 kHz sample (for the 2x interpolation) */
-    uint32_t frames, errs, concealed;
+    uint32_t frames, errs, concealed, gaps;   /* gaps: runs of lost frames that were followed by good voice (the audible ones) */
     int lost;                      /* lost frames in a row */
     int p25;                       /* fed by IMBE frames (P25): frames come 9 at a time every 180 ms, so the buffer starts with more */
 };
@@ -52,6 +52,7 @@ void dmr_voice_reset(dmr_voice_t *v) { if (v) { v->slot = 0; v->idle = 0; v->mut
 uint32_t dmr_voice_frames(const dmr_voice_t *v) { return v ? v->frames : 0; }
 uint32_t dmr_voice_errors(const dmr_voice_t *v) { return v ? v->errs : 0; }
 uint32_t dmr_voice_concealed(const dmr_voice_t *v) { return v ? v->concealed : 0; }
+uint32_t dmr_voice_gaps(const dmr_voice_t *v) { return v ? v->gaps : 0; }
 int dmr_voice_slot(const dmr_voice_t *v) { return v ? v->slot : 0; }
 
 static void push_pcm(dmr_voice_t *v, const float *pcm)
@@ -103,6 +104,7 @@ void dmr_voice_frame(const uint8_t fr[4][24], int slot, void *user)
         for (int i = 0; i < 4; ++i) for (int j = 0; j < 24; ++j) f[i][j] = (char)fr[i][j];
         int e1 = 0, e2 = 0;
         mbe_processAmbe3600x2450Framef(pcm, &e1, &e2, es, f, d, &v->cur, &v->prev, &v->prev_enh, 3);
+        if (v->lost && v->lost < 20) v->gaps++;   /* 24 lost frames at the end of a talk burst are not a gap */
         v->frames++; v->errs += (uint32_t)e2; v->lost = 0;
     }
 
@@ -135,6 +137,7 @@ void dmr_voice_frame_imbe(const uint8_t fr[8][23], void *user)
         for (int i = 0; i < 8; ++i) for (int k = 0; k < 23; ++k) f[i][k] = (char)fr[i][k];
         int e1 = 0, e2 = 0;
         mbe_processImbe7200x4400Framef(pcm, &e1, &e2, es, f, d, &v->cur, &v->prev, &v->prev_enh, 3);
+        if (v->lost && v->lost < 20) v->gaps++;   /* 24 lost frames at the end of a talk burst are not a gap */
         v->frames++; v->errs += (uint32_t)e2; v->lost = 0;
     }
     push_pcm(v, pcm);
