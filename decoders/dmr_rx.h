@@ -57,6 +57,11 @@ typedef void (*dmr_cb_t)(const dmr_evt_t *e, void *user);
 
 typedef struct dmr_rx dmr_rx_t;
 
+/* One 72-bit AMBE+2 voice frame (20 ms), de-interleaved into the 4 x 24 layout the vocoder wants (ambe_fr[row][col]), and its slot (1, 2 or
+ * 0 = unknown). The voice itself is not decoded here: see dmr_voice.h. */
+typedef void (*dmr_voice_cb_t)(const uint8_t fr[4][24], int slot, void *user);
+void dmr_rx_set_voice_cb(dmr_rx_t *rx, dmr_voice_cb_t cb, void *user);
+
 typedef struct {
     uint32_t sync_bs_data, sync_bs_voice, sync_ms_data, sync_ms_voice;   /* sync words found (candidates, before checks) */
     uint32_t bursts_ok;          /* data bursts whose slot type passed Golay */
@@ -64,6 +69,7 @@ typedef struct {
     uint32_t lc_ok, lc_bad;      /* LC blocks (header / terminator / embedded) that passed / failed the check */
     uint32_t csbk_ok, csbk_bad;
     uint32_t dt[16];             /* data bursts by data type */
+    uint32_t voice_frames;       /* AMBE+2 frames handed to the voice callback */
     uint32_t emb_ok;             /* voice-frame EMB fields that decoded */
     uint32_t calls;              /* VOICE_LC events */
     uint32_t samples;

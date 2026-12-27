@@ -1,5 +1,6 @@
 /* test_dmr.c — DMR decoder: self tests (no argument) and decoding of a 32 kHz int16 I/Q file (argument). */
 #include "../decoders/dmr_rx.h"
+#include "../decoders/dmr_voice.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -179,18 +180,35 @@ int main(int argc, char **argv)
     double t0 = argc > 2 ? atof(argv[2]) : 0, t1 = argc > 3 ? atof(argv[3]) : 1e9;
     fseek(f, (long)(t0 * 32000) * 4, SEEK_SET);
     dmr_rx_t *rx = dmr_rx_create(32000.f, cb, NULL);
+    /* DMR_WAV=out.raw: decode the voice (slot per DMR_SLOT=0 auto,1,2) to 16 kHz int16 mono, then print the level */
+    const char *wav = getenv("DMR_WAV");
+    dmr_voice_t *vc = NULL; FILE *wf = NULL;
+    if (wav) {
+        vc = dmr_voice_create(); wf = fopen(wav, "wb");
+        const char *sl = getenv("DMR_SLOT");
+        dmr_voice_set_mode(vc, sl ? DMRV_AUTO + atoi(sl) : DMRV_AUTO);
+        dmr_rx_set_voice_cb(rx, dmr_voice_frame, vc);
+    }
     static int16_t buf[1024];
     size_t n; double t = t0;
     while (t < t1 && (n = fread(buf, 4, 256, f)) > 0) {
         g_t = t;
         dmr_rx_process(rx, buf, n);
         t += n / 32000.0;
+        if (vc) {   /* the radio's ISR pulls 16 kHz audio in step with the I/Q */
+            static float a[400]; size_t m = (size_t)(n / 2);
+            dmr_voice_pull(vc, a, m);
+            static int16_t o[400];
+            for (size_t i = 0; i < m; ++i) { float x = a[i] * 32767.f; o[i] = x > 32767 ? 32767 : x < -32767 ? -32767 : (int16_t)x; }
+            fwrite(o, 2, m, wf);
+        }
     }
     dmr_stats_t st; dmr_rx_get_stats(rx, &st);
     printf("sync BSdata %u BSvoice %u MSdata %u MSvoice %u | bursts ok %u bad %u | LC ok %u bad %u | CSBK ok %u bad %u | EMB ok %u | calls %u | CC %d%s\n",
            st.sync_bs_data, st.sync_bs_voice, st.sync_ms_data, st.sync_ms_voice, st.bursts_ok, st.bursts_bad, st.lc_ok, st.lc_bad,
            st.csbk_ok, st.csbk_bad, st.emb_ok, st.calls, dmr_rx_colour_code(rx), dmr_rx_inverted(rx) ? " (inverted)" : "");
     printf("data types:"); for (int i = 0; i < 16; ++i) if (st.dt[i]) printf(" %d:%u", i, st.dt[i]); printf("\n");
+    if (vc) { printf("voice: %u frames, %u bit errors\n", dmr_voice_frames(vc), dmr_voice_errors(vc)); fclose(wf); dmr_voice_destroy(vc); }
     dmr_rx_destroy(rx); fclose(f);
     return 0;
 }

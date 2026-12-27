@@ -2,6 +2,14 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
+## 0.6.1: voz DMR
+
+- **Voz en el decodificador DMR.** Con el decodificador DMR activo se oye la voz de **un slot** (repetidores). El ajuste **DMR voice** (menú HARD, junto a WTF gamma) elige: OFF, AUTO (el primer slot que se oiga; cambia al otro si el primero calla 0,8 s), SLOT 1 o SLOT 2. Con la voz activa se silencia el audio FM demodulado (en DMR es solo ruido digital) y se pasa por la salida lo que sale del vocoder, sin el squelch ni la reducción de ruido; el volumen es el de siempre. Las llamadas cifradas (marcadas en la cabecera) no se reproducen.
+- El vocoder es **mbelib** (licencia ISC), ya incluido en el repositorio (ver NOTICE.md). **Patentes:** el códec AMBE+2 puede estar cubierto por patentes en algunos países; mbelib no da licencia de patentes. Si eso es un problema para ti, pon DMR voice en OFF (el decodificador sigue mostrando las llamadas) o no uses este binario.
+- Probado en el PC con una grabación real de repetidor (color code 8): sale audio con forma de voz (energía por debajo de 3,4 kHz, como la voz AMBE) y sin recortes fuertes; los errores de bit por trama son unos 2. **No probado todavía en la radio ni escuchado**: el nivel, la calidad y la carga de CPU en el STM32 son una incógnita (estimo del orden de 10 a 15 % de la CPU del STM32 para un slot, sin medir). Si la pantalla va lenta con voz, cuéntalo en un issue.
+- Se corrigió que una misma ráfaga de voz se tratara varias veces (en 0.6.0 no importaba porque solo se leían datos).
+- Prueba en el PC: `host/test_dmr` con `DMR_WAV=salida.raw DMR_SLOT=1` vuelca el audio decodificado de una grabación (16 kHz, int16).
+
 ## 0.6.0: decodificador DMR
 
 - **DMR** (menú MODE, decodificador "DMR"): muestra en pantalla qué pasa en un canal DMR: color code, slot (1 o 2, de un repetidor), grupo (TG) o radio de destino y el ID de quien habla; también los bloques de control (CSBK). Pensado para repetidores (la prueba fue con repetidores; el modo directo entre radios no se ha probado). **No decodifica la voz**: el códec (AMBE+2) tiene patentes, y esta versión solo da información de la llamada. Para escuchar el canal sigue haciendo falta otro receptor; en NFM se oye como ruido digital.

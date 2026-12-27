@@ -34,6 +34,7 @@
 #include "rs41_rx.h"
 #include "pocsag_rx.h"
 #include "dmr_rx.h"
+#include "dmr_voice.h"
 #include "sstv_rx.h"
 #include "aprs_rx.h"
 #include "ais_rx.h"
@@ -158,6 +159,7 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
 static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
 static dmr_rx_t *s_dmr;
+static dmr_voice_t *volatile s_dmrv;         /* DMR voice (heap, with the decoder): the audio ISR pulls its 16 kHz speech */
 static sstv_rx_t *s_sstv;
 static wefax_rx_t *s_wefax;                  /* WEFAX (heap while selected; draws into s_sstv_img) */
 static aprs_rx_t *s_aprs;
@@ -229,7 +231,14 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
         s_snap_req = false; s_snap_ready = true;
     }
 
-    if (stereo) {
+    dmr_voice_t *const dv = s_dmrv;
+    if (dv && s_set.dmr_voice) {
+        /* DMR: the demodulated FM audio is just 4FSK noise, so replace it with the decoded speech (silence between calls) and skip the
+         * squelch/NR/AGC chain: the vocoder output is already speech-levelled */
+        dmr_voice_pull(dv, audio, n);
+        usb_audio_push(iq, frames, audio, (uint32_t)n);
+        aout_push(&s_aout, audio, n);
+    } else if (stereo) {
         audio_proc_run_stereo(&s_ap, audio, right, n, s_level_dbfs);
         for (size_t i = 0; i < n; ++i) mono[i] = 0.5f * (audio[i] + right[i]);
         usb_audio_push(iq, frames, mono, (uint32_t)n);
@@ -404,7 +413,7 @@ static void retune(void)
     siq_set_shifts();
     if (s_rs41) rs41_rx_reset(s_rs41);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
-    if (s_dmr) dmr_rx_reset(s_dmr);
+    if (s_dmr) { dmr_rx_reset(s_dmr); dmr_voice_reset(s_dmrv); }
     for (int i = 0; i < 2; ++i) if (s_ais[i]) ais_rx_reset(s_ais[i]);
     if (s_mesh) lora_rx_reset(mesh_rx_phy(s_mesh));
     if (s_sstv) sstv_rx_reset(s_sstv);
@@ -556,6 +565,10 @@ static void sonde_stop(void)
 {
     rs41_rx_destroy(s_rs41); s_rs41 = NULL;
     pocsag_rx_destroy(s_pocsag); s_pocsag = NULL;
+    {   /* the audio ISR may be using the voice object: unhook it, give the ISR a few blocks, then free */
+        dmr_voice_t *v = s_dmrv; s_dmrv = NULL;
+        if (v) { const uint32_t t0 = board_millis(); while (board_millis() - t0 < 5u) { } dmr_voice_destroy(v); }
+    }
     dmr_rx_destroy(s_dmr); s_dmr = NULL;
     for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
     free(s_ais_names); s_ais_names = NULL;
@@ -597,6 +610,10 @@ static void on_dmr(const dmr_evt_t *e, void *u)
         snprintf(b, sizeof b, "S%u CSBK %02x %lu < %lu", (unsigned)e->slot, (unsigned)e->flco, (unsigned long)e->dst, (unsigned long)e->src);
     } else {
         snprintf(b, sizeof b, "DMR CC %u %s", (unsigned)e->cc, e->bs ? "repeater" : "direct");
+    }
+    if (s_dmrv && (e->kind == DMR_EVT_VOICE_LC || e->kind == DMR_EVT_TERMINATOR)) {
+        if (e->kind == DMR_EVT_VOICE_LC) dmr_voice_set_muted(s_dmrv, e->slot, e->encrypted);   /* encrypted: noise, not speech */
+        else dmr_voice_set_muted(s_dmrv, e->slot, 0);
     }
     const uint32_t now = board_millis();
     if (strcmp(b, last) == 0 && now - last_ms < 3000u) return;
@@ -1061,6 +1078,12 @@ static bool dmr_start(void)
     sonde_stop();
     s_dmr = dmr_rx_create((float)SONDE_IQ_FS_OUT, on_dmr, NULL);
     if (!s_dmr || !siq_start(false)) { sonde_stop(); return false; }
+    dmr_voice_t *v = dmr_voice_create();            /* no memory: the decoder still works without voice */
+    if (v) {
+        dmr_voice_set_mode(v, s_set.dmr_voice);
+        dmr_rx_set_voice_cb(s_dmr, dmr_voice_frame, v);
+        s_dmrv = v;
+    }
     return true;
 }
 
@@ -1146,7 +1169,7 @@ static void start_decoder(int dec)
                dec == DEC_NAVTEX ? "NAVTEX (SITOR-B, USB with the dial 1 kHz below; BAND page 4)" :
                dec == DEC_WEFAX ? "WEFAX (120 lpm, IOC 576, USB with the dial 1.9 kHz below; BAND page 5)" :
                dec == DEC_LRPT ? "LRPT (Meteor-M N2-3/N2-4, 137.900 or 137.100 MHz, raw I/Q; needs a good antenna)" :
-               dec == DEC_DMR ? "DMR (colour code, slot, caller and talk group; no voice; NFM to listen)" : "(not available yet)");
+               dec == DEC_DMR ? "DMR (colour code, slot, caller and talk group, voice)" : "(not available yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -1225,6 +1248,7 @@ static void apply_settings(void)
                         (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(rtty_baud_i) || CH(rtty_shift_i) || CH(rtty_rev))))
         { start_decoder(s_set.decoder); spec_marks(); if (CH(decoder)) memset(s_spec.wf, 0, sizeof s_spec.wf); }
     if (CH(wfm_stereo)) rx_locked(rx_set_stereo, s_set.wfm_stereo);
+    if (CH(dmr_voice) && s_dmrv) dmr_voice_set_mode(s_dmrv, s_set.dmr_voice);
     if (CH(notch_on) || CH(notch_hz)) {
         NVIC_DisableIRQ(DMA2_Stream5_IRQn);
         rx_set_notch(&s_rx, s_set.notch_on, (float)s_set.notch_hz, 80.0f);
@@ -2262,6 +2286,7 @@ int main(void)
                            dmr_rx_inverted(s_dmr) ? " inverted" : "", (unsigned long)st.sync_bs_data, (unsigned long)st.sync_bs_voice,
                            (unsigned long)st.bursts_ok, (unsigned long)st.bursts_bad, (unsigned long)st.lc_ok, (unsigned long)st.lc_bad,
                            (unsigned long)st.csbk_ok, (unsigned long)st.csbk_bad, (unsigned long)st.calls, (unsigned long)sonde_iq_take_overruns(&s_siq));
+                if (s_dmrv) rtt_printf("dmr voice: slot %d, %lu frames, %lu bit errors\n", dmr_voice_slot(s_dmrv), (unsigned long)dmr_voice_frames(s_dmrv), (unsigned long)dmr_voice_errors(s_dmrv));
             }
             if (g_usb_audio) {
                 uint32_t iu, io, au, ao; bool ion, aon;
