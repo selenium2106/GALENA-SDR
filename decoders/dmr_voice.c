@@ -28,6 +28,7 @@ struct dmr_voice {
     uint32_t frames, errs, concealed, gaps;   /* gaps: runs of lost frames that were followed by good voice (the audible ones) */
     int lost;                      /* lost frames in a row */
     volatile uint32_t dry, drops;  /* ring ran dry during a call (audible hole) / frames dropped because the ring was full */
+    volatile uint32_t dry_pend, since_dry;   /* ring emptied and we wait to see whether voice resumes (an underrun) or the call simply ended */
     volatile uint32_t extra;       /* adaptive jitter buffer: extra samples of prefill, +40 ms per dry event (max 200 ms) */
     int p25;                       /* fed by IMBE frames (P25): frames come 9 at a time every 180 ms, so the buffer starts with more */
 };
@@ -62,6 +63,10 @@ int dmr_voice_slot(const dmr_voice_t *v) { return v ? v->slot : 0; }
 
 static void push_pcm(dmr_voice_t *v, const float *pcm)
 {
+    if (v->dry_pend) {
+        v->dry_pend = 0;
+        if (v->since_dry < 4000u) { v->dry++; if (v->extra < 3200u) v->extra += 640u; }     /* voice came back within 0.25 s: the buffer had run dry */
+    }
     /* 8 kHz -> 16 kHz (linear interpolation), into the ring; drop the frame if the consumer fell behind a whole ring */
     uint32_t w = v->w;
     if (w - v->r > RING - 400u) { v->drops++; return; }                    /* the consumer is far behind: drop the frame, do not wrap */
@@ -154,7 +159,7 @@ int dmr_voice_pull(dmr_voice_t *v, float *out, size_t n)
     uint32_t avail = v->w - v->r;
     const uint32_t pre = (v->p25 ? P25_PREFILL : PREFILL) + v->extra, refill = (v->p25 ? P25_REFILL : REFILL) + v->extra / 2u;
     if (!v->playing && avail >= (v->primed ? refill : pre)) { v->playing = 1; v->primed = 1; }
-    if (v->playing && avail == 0) { v->playing = 0; v->dry++; if (v->extra < 3200u) v->extra += 640u; }                  /* ran dry: wait for the next prefill */
+    if (v->playing && avail == 0) { v->playing = 0; v->dry_pend = 1; v->since_dry = 0; }   /* counted when voice resumes soon: at the end of a call it is normal */                  /* ran dry: wait for the next prefill */
     size_t i = 0;
     if (v->playing) {
         uint32_t r = v->r;
@@ -163,6 +168,7 @@ int dmr_voice_pull(dmr_voice_t *v, float *out, size_t n)
     }
     for (; i < n; ++i) out[i] = 0.0f;
     v->idle += (uint32_t)n;
+    if (v->dry_pend && !v->playing) v->since_dry += (uint32_t)n;
     if (!v->playing && v->idle > 8000u) v->primed = 0;           /* 0.5 s of silence: the next call starts with the full prefill */
     return v->playing;
 }
