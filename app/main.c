@@ -606,15 +606,26 @@ static void on_dmr_voice(const uint8_t fr[4][24], int slot, void *user)
     s_dmrv_sum_cyc += d; s_dmrv_n++;
 }
 
+/* "was this text shown in the last hold_ms?" over the last 8 distinct texts of a ring; records it when it was not */
+typedef struct { char t[8][48]; uint32_t ms[8]; unsigned n; } recent_t;
+static bool recent_seen(recent_t *r, const char *text, uint32_t hold_ms)
+{
+    const uint32_t now = board_millis();
+    for (unsigned i = 0; i < 8; ++i)
+        if (r->ms[i] && strcmp(text, r->t[i]) == 0 && now - r->ms[i] < hold_ms) return true;
+    const unsigned j = r->n++ & 7u;
+    snprintf(r->t[j], sizeof r->t[j], "%s", text); r->ms[j] = now ? now : 1u;
+    return false;
+}
+
 static void on_dmr(const dmr_evt_t *e, void *u)
 {
     (void)u;
-    /* the last few lines shown, so a control channel that alternates between a few messages is not redrawn every second (each redraw
-     * took the main loop long enough to overflow the I/Q ring) */
-    static char seen[8][48];
-    static uint32_t seen_ms[8];
-    static unsigned seen_n;
-    char b[48];
+    /* A control channel repeats a handful of messages all the time, and each screen redraw costs the main loop (in a first test it was
+     * enough to overflow the I/Q ring): the serial log gets each distinct message once every 3 s, and the screen gets one line per
+     * slot and message type (opcode) every 60 s. Calls, call ends and "CC n" lines always get through (3 s). */
+    static recent_t log_r, ui_r;
+    char b[48], k[48];
     if (e->kind == DMR_EVT_VOICE_LC) {
         snprintf(b, sizeof b, "S%u %s%lu < %lu", (unsigned)e->slot, e->group ? "TG " : "ID ", (unsigned long)e->dst, (unsigned long)e->src);
     } else if (e->kind == DMR_EVT_TERMINATOR) {
@@ -628,14 +639,12 @@ static void on_dmr(const dmr_evt_t *e, void *u)
         if (e->kind == DMR_EVT_VOICE_LC) dmr_voice_set_muted(s_dmrv, e->slot, e->encrypted);   /* encrypted: noise, not speech */
         else dmr_voice_set_muted(s_dmrv, e->slot, 0);
     }
-    const uint32_t now = board_millis();
-    const uint32_t hold = e->kind == DMR_EVT_CSBK ? 30000u : 3000u;      /* control messages repeat all the time */
-    for (unsigned i = 0; i < 8; ++i)
-        if (seen_ms[i] && strcmp(b, seen[i]) == 0 && now - seen_ms[i] < hold) return;
-    { const unsigned j = seen_n++ & 7u; snprintf(seen[j], sizeof seen[j], "%s", b); seen_ms[j] = now ? now : 1u; }
-    ui_decode_line(b);
-    rtt_printf("DMR CC %u %s%s: %s%s%s\n", (unsigned)e->cc, e->bs ? "BS" : "MS", e->embedded ? " emb" : "", b,
-               e->emergency ? " EMERGENCY" : "", e->encrypted ? " ENCRYPTED" : "");
+    if (e->kind == DMR_EVT_CSBK) snprintf(k, sizeof k, "S%u CSBK %02x", (unsigned)e->slot, (unsigned)e->flco);
+    else snprintf(k, sizeof k, "%s", b);
+    if (!recent_seen(&ui_r, k, e->kind == DMR_EVT_CSBK ? 60000u : 3000u)) ui_decode_line(b);
+    if (!recent_seen(&log_r, b, 3000u))
+        rtt_printf("DMR CC %u %s%s: %s%s%s\n", (unsigned)e->cc, e->bs ? "BS" : "MS", e->embedded ? " emb" : "", b,
+                   e->emergency ? " EMERGENCY" : "", e->encrypted ? " ENCRYPTED" : "");
 }
 
 /* ---- SSTV: the decoder sends finished lines; we keep the picture (RGB565) for the UI */
