@@ -287,7 +287,7 @@ int main(void)
         strcpy(q[0].name, "ISS"); q[0].valid = 1; q[0].up = 1; q[0].el = 34; q[0].az = 120; q[0].t_s = 300; q[0].tracking = 1;
         strcpy(q[1].name, "NOAA19"); q[1].valid = 1; q[1].t_s = 4000; q[1].max_el = 61;
         ST.sats = q; ST.sat_msg = 2;
-        tapxy(360, 290); tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25);        /* MODE > TOOLS */
+        tapxy(360, 290); tapxy(8 + 1 * 94 + 40, 70 + 22 + 3 * 43 + 25);        /* MODE > TOOLS */
         ui_draw(); ppm("tools");
         tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); ui_draw(); ppm("sats");
         CHECK(ui_in_menu() && ui_sat_open(), "Satellites opens");
@@ -305,7 +305,7 @@ int main(void)
         llog_add(&L, 1200, 14200000, DM_USB, -60);
         CHECK(L.n == 2, "log: a repeat of the newest frequency is not a new row (%d)", L.n);
         ST.log = &L;
-        tapxy(360, 290); tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25);        /* MODE > TOOLS */
+        tapxy(360, 290); tapxy(8 + 1 * 94 + 40, 70 + 22 + 3 * 43 + 25);        /* MODE > TOOLS */
         tapxy(8 + 0 * 94 + 40, 70 + 22 + 56 + 25); ui_draw(); ppm("log");
         CHECK(ui_in_menu(), "Listen log opens");
         ui_action_t a = tapxy(100, 70 + 24 + 18 + 5);
@@ -333,9 +333,11 @@ int main(void)
         ui_encoders(0, -100); CHECK(S.man_gain == -60, "MANUAL GAIN stops at -60 (%d)", S.man_gain);
         S.man_gain = 0;
     }
-    tapxy(280, 290); ppm("noise");                                       /* NOISE button */
-    {   /* NR Model: the volume knob picks the model */
-        const int tx = 8 + 1 * 94 + 40, ty = 70 + 22 + 56 + 25;          /* NOISE tile 6, row 1 col 1 */
+    /* Noise reduction now lives on AUDIO's page 2 (22 tiles: AGC/EQ/SQL on page 1, NB/NR/notch on
+     * page 2) — no button to press, AUDIO is already open from the Filter preset / MANUAL GAIN block above. */
+    ppm("noise");
+    {   /* NR Model: the volume knob picks the model. AUDIO tile 17 (page 1, compact grid: row 3 col 2) */
+        const int tx = 8 + 2 * 94 + 40, ty = 70 + 22 + 3 * 43 + 25;
         S.nr_model = 0;
         tapxy(tx, ty); ppm("audio_nrmodel");
         ui_encoders(0, 1); CHECK(S.nr_model == 1, "NR Model +1 -> SUBTRACT (%d)", S.nr_model);
@@ -347,21 +349,23 @@ int main(void)
         ui_encoders(0, -1); CHECK(S.nr_model == 6, "NR Model -1 -> STOCK (%d)", S.nr_model);
         CHECK(S.nr_on == 1, "changing the model leaves NR on");
         ui_draw(); ppm("audio_nrmodel2");
-        {   /* Auto notch (8), NR Mix (7), Noise preset (0) */
-            const int ry = 70 + 22 + 56 + 25;
-            S.anf_mode = 0; tapxy(8 + 3 * 94 + 40, ry); ui_encoders(0, 1);
+        {   /* Auto notch (row 3 col 4), NR Mix (row 3 col 3), Noise preset (row 2 col 1) — all page 1 */
+            const int ry = 70 + 22 + 3 * 43 + 25;
+            S.anf_mode = 0; tapxy(8 + 4 * 94 + 40, ry); ui_encoders(0, 1);
             CHECK(S.anf_mode == 1, "Auto notch +1 -> LIGHT (%d)", S.anf_mode);
             ui_encoders(0, 1); CHECK(S.anf_mode == 2, "Auto notch +1 -> STRONG");
             ui_encoders(0, 1); CHECK(S.anf_mode == 0, "Auto notch wraps to OFF"); S.anf_mode = 2;
-            tapxy(8 + 2 * 94 + 40, ry); ui_encoders(0, 3); CHECK(S.nr_mix == 3, "NR Mix +3 (%d)", S.nr_mix);
-            tapxy(8 + 0 * 94 + 40, 70 + 22 + 25); ui_encoders(0, 1); CHECK(S.noise_preset == 1, "Noise preset -> VOICE (%d)", S.noise_preset);
+            tapxy(8 + 3 * 94 + 40, ry); ui_encoders(0, 3); CHECK(S.nr_mix == 3, "NR Mix +3 (%d)", S.nr_mix);
+            tapxy(8 + 1 * 94 + 40, 70 + 22 + 2 * 43 + 25); ui_encoders(0, 1); CHECK(S.noise_preset == 1, "Noise preset -> VOICE (%d)", S.noise_preset);
             S.anf_mode = 0; S.nr_mix = 0; S.noise_preset = 0; ui_draw(); ppm("audio_noise");
         }
-        const int t15x = 8 + 45, t15y = 70 + 22 + 2 * 56 + 25;         /* NOISE tile 10: Notch freq */
+        tapxy(466, 80); ui_draw(); ppm("audio_page2");                /* ">" : page 2 of 2 (Notch, Notch freq) */
+        const int t15x = 8 + 1 * 94 + 40, t15y = 70 + 22 + 25;         /* AUDIO page 2, tile 1 (local row 0 col 1): Notch freq */
         int f0 = S.notch_hz;
         tapxy(t15x, t15y); ui_encoders(0, 2);
         CHECK(S.notch_hz == f0 + 20, "Notch freq +20 Hz (%d)", S.notch_hz);
         CHECK(S.nr_model == 6, "model untouched by editing another tile");
+        tapxy(10, 80); ui_draw();                                     /* "<" : back to page 1, for the VISUAL tests below */
     }
     tapxy(120, 290);
     tapxy(200, 290); ppm("visual");
@@ -491,7 +495,7 @@ int main(void)
         S.freq_hz = 7100000; S.mode = DM_USB; S.rds_rbds = 0;
         const int rx = 8 + 2 * 94 + 40, ry = 70 + 22 + 56 + 25;         /* RDS tile: index 7 of the TOOLS menu */
         tapxy(360, 290); CHECK(ui_in_menu(), "MODE opens (RDS tests)");
-        tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25);                    /* the TOOLS tile of MODE */
+        tapxy(8 + 1 * 94 + 40, 70 + 22 + 3 * 43 + 25);                    /* the TOOLS tile of MODE */
         unsigned tile_off = rect_sum(196, 148, 90, 50);
         ppm("mode_rds_off");
         tapxy(rx, ry);
@@ -656,7 +660,7 @@ int main(void)
         ui_decode_line("215115  -7 +0.0 1500 ~ K1ABC VK3TR RR73");
         ui_decode_line("215115  -9 +0.0 1600 ~ CQ DX EA8XX IL18");
         tapxy(360, 290);                                                 /* MODE */
-        tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25);                   /* TOOLS */
+        tapxy(8 + 1 * 94 + 40, 70 + 22 + 3 * 43 + 25);                   /* TOOLS */
         tapxy(8 + 3 * 94 + 40, 70 + 22 + 56 + 25);                       /* World map tile (TOOLS 8) */
         ui_draw(); ppm("world_home_unset");
         ui_action_t a = tapxy(444 + 10, 70 + 2 + 2 * 32 + 10);         /* QTH button */
