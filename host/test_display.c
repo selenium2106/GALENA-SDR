@@ -167,6 +167,20 @@ int main(void)
     int rst_ok = ntrst == 3 && trst_seq[0] == 1 && trst_seq[1] == 0 && trst_seq[2] == 1;
     printf("%s FT6336U init: id 0x%02x, register writes as stock, reset sequence %s\n", wr_ok && rst_ok ? "OK  " : "FAIL", id, rst_ok ? "ok" : "BAD");
     fails += !(wr_ok && rst_ok);
+
+    /* issue #31: a clone's controller answers with an ID outside the stock {0x36, 0x64} set (0x06
+     * seen in the field) — any real chip should still be accepted. 0x00 (nothing on the bus) must not. */
+    treg[0xA3] = 0x06;
+    uint8_t clone_id = ft6x36_init();
+    printf("%s FT6336U init: clone id 0x06 accepted (got 0x%02x)\n", clone_id == 0x06 ? "OK  " : "FAIL", clone_id);
+    fails += !(clone_id == 0x06);
+
+    treg[0xA3] = 0x00;
+    uint8_t none_id = ft6x36_init();
+    printf("%s FT6336U init: id 0x00 (nothing on the bus) rejected (got 0x%02x)\n", none_id == 0 ? "OK  " : "FAIL", none_id);
+    fails += !(none_id == 0);
+
+    treg[0xA3] = 0x64;    /* restore, for the touch-mapping checks below */
     touch_t t;
     set_touch(0, 0, 0);
     bool d0 = ft6x36_poll(&t);
