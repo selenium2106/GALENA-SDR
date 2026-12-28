@@ -107,7 +107,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_RDS, V_WORLD, V_QTH, V_LOG, V_SAT, V_NOISE, V_TOOLS, V_FT, V_DEC,
+typedef enum { V_MAIN = 0, V_RECEPTOR, V_AUDIO, V_VISUAL, V_DECODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_RDS, V_WORLD, V_QTH, V_LOG, V_SAT, V_SISTEMA, V_TOOLS, V_FT, V_DEC,
                V_E_LISTEN, V_E_TUNE, V_E_SOUND, V_E_SCREEN, V_E_MORE } view_t;     /* the last five: EASY mode's pages */
 
 static settings_t  *S;
@@ -359,7 +359,7 @@ static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
 static const char *const DMRVN[4] = { "OFF", "AUTO", "SLOT 1", "SLOT 2" };
 static const char *const P25FN[3] = { "OFF", "CLEAR", "ALL" };
 static const char *const PFN[5] = { "AUTO", "10 fps", "15 fps", "20 fps", "30 fps" };
-static const tile_t T_HARD[] = {
+static const tile_t T_RECEPTOR[] = {
     { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
     { "EN2 reverse", T_TOGGLE, 1, F(enc2_rev), 0, 1, 1, ONOFF, NULL, 0 },
     { "Vbat control", T_TOGGLE, 1, F(vbat_low), 0, 1, 1, VBAT, NULL, 0 },
@@ -371,17 +371,11 @@ static const tile_t T_HARD[] = {
     { "MIX/MIX2 GR", T_TOGGLE, 1, F(mix_gr), 0, 1, 1, ONOFF, NULL, 0 },
     { "F correct",   T_INT,    4, F(fcorr_hz), -20000, 20000, 1, NULL, "Hz", 0 },
     { "USB audio",   T_TOGGLE, 1, F(usb_audio), 0, 1, 1, ONOFF, NULL, 0 },
-    { "POWER",       T_ENUM,   1, F(power_mode), 0, 2, 1, PWRN, NULL, 0 },          /* battery saver */
     { "Overload",    T_ENUM,   1, F(ovl_manual), 0, 1, 1, OVLN, NULL, 0 },        /* AUTO: IF gain backs off while it clips; MANUAL: only RF GAIN */
-    { "Batt warn",   T_TOGGLE, 1, F(batt_warn), 0, 1, 1, ONOFF, NULL, 0 },        /* blink + dim at 15 % / 5 % */
-    { "CPU speed",   T_ENUM,   1, F(cpu_step), 0, 1, 1, CPUN, NULL, 0 },          /* MAX 480 MHz, 1/2 = 240: moves the clock spurs */
-    { "DC reject",   T_TOGGLE, 1, F(dc_reject), 0, 1, 1, ONOFF, NULL, 0 },        /* hides the tuner's DC spike in the spectrum and waterfall */
-    { "Pan rate",    T_ENUM,   1, F(pan_fps), 0, 4, 1, PFN, NULL, 0 },        /* panorama frames per second (NORMAL power); lower = less load / noise */
-    { "DMR voice",T_ENUM,   1, F(dmr_voice), 0, 3, 1, DMRVN, NULL, 0 },      /* DMR decoder: listen to a slot (AMBE+2 vocoder) */
-    { "P25 follow",T_ENUM,  1, F(p25_follow), 0, 2, 1, P25FN, NULL, 0 },      /* P25 decoder: follow voice grants (CLEAR = skip encrypted) */
-    { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
 };
 static const char *const VCN[4] = { "OFF", "LOW", "MID", "HIGH" };
+/* AUDIO: the audio chain (AGC/EQ/SQL) on page 1, then noise reduction (NB/NR/notch, moved in from the old
+ * NOISE menu — it shapes the same audio) on page 2. 22 tiles: the generic tile-page machinery splits it. */
 static const tile_t T_AUDIO[] = {
     { "AGC MODE",    T_ENUM,   1, F(agc_mode), 0, AGC_COUNT - 1, 1, AGCN, NULL, 0 },
     { "AGC LIM",     T_INT,    1, F(agc_lim), 10, 100, 1, NULL, "%", 0 },
@@ -394,10 +388,6 @@ static const tile_t T_AUDIO[] = {
     { "Adaptive SQL", T_TOGGLE, 1, F(asql_on), 0, 1, 1, ONOFF, NULL, 0 },
     { "Filter preset", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_FLTPRE },   /* narrow / normal / wide for this mode */
     { "VOICE COMP",  T_ENUM,   1, F(voice_comp), 0, 3, 1, VCN, NULL, 0 },          /* NFM: compresses the voice before the AGC, louder walkie-talkies */
-};
-
-/* NOISE: everything that fights noise, in the order the signal meets it (NB on the I/Q, then auto notch, NR, notch) */
-static const tile_t T_NOISE[] = {
     { "Noise preset", T_ENUM,  1, F(noise_preset), 0, 4, 1, NPRN, NULL, 0 }, /* voice / CW / home noise / QRN: sets NB, NR, auto notch */
     { "NB",          T_TOGGLE, 1, F(nb_on), 0, 1, 1, ONOFF, NULL, 0 },
     { "NB Threshold", T_INT,   1, F(nb_thresh), 1, 50, 1, NULL, "", 0 },
@@ -409,8 +399,25 @@ static const tile_t T_NOISE[] = {
     { "Auto notch",  T_ENUM,   1, F(anf_mode), 0, 2, 1, ANFN, NULL, 0 },     /* removes steady tones / heterodynes by itself (not CW, not WFM) */
     { "Notch",       T_TOGGLE, 1, F(notch_on), 0, 1, 1, ONOFF, NULL, 0 },
     { "Notch freq",  T_INT,    3, F(notch_hz), 100, 4000, 10, NULL, "Hz", 0 },
+};
+
+/* SISTEMA: power/CPU, the display bus and panorama rate, touch/encoder behaviour, and the two
+ * actions that reconfigure the whole radio (setup wizard, EASY mode). */
+static const tile_t T_SISTEMA[] = {
+    { "POWER",       T_ENUM,   1, F(power_mode), 0, 2, 1, PWRN, NULL, 0 },          /* battery saver */
+    { "Batt warn",   T_TOGGLE, 1, F(batt_warn), 0, 1, 1, ONOFF, NULL, 0 },        /* blink + dim at 15 % / 5 % */
+    { "CPU speed",   T_ENUM,   1, F(cpu_step), 0, 1, 1, CPUN, NULL, 0 },          /* MAX 480 MHz, 1/2 = 240: moves the clock spurs */
+    { "DC reject",   T_TOGGLE, 1, F(dc_reject), 0, 1, 1, ONOFF, NULL, 0 },        /* hides the tuner's DC spike in the spectrum and waterfall */
+    { "Pan rate",    T_ENUM,   1, F(pan_fps), 0, 4, 1, PFN, NULL, 0 },        /* panorama frames per second (NORMAL power); lower = less load / noise */
+    { "WTF gamma",   T_INT,    1, F(wtf_gamma), 5, 20, 1, NULL, "", 0 },       /* 10 = linear; lower brightens weak signals, higher darkens the noise */
     { "EMI bus",     T_TOGGLE, 1, F(lcd_slow), 0, 1, 1, ONOFF, NULL, 0 },     /* ON: display bus at half speed (30 MHz): less noise, slightly slower redraw */
     { "EMI reduce",  T_ENUM,   1, F(emi_mode), 0, 2, 1, EMIN, NULL, 0 },     /* redraw the screen less often while idle: less display noise in the signal */
+    { "Touch filter", T_ENUM,  1, F(touch_filter), 0, 3, 1, TFN, NULL, 0 },        /* ignores ghost touches: the contact must last 40/60/80 ms */
+    { "Power hold", T_ENUM,   1, F(power_hold), 0, 1, 1, PHN, NULL, 0 },          /* hold the power button: switch off (stock) or SLEEP (wakes at once) */
+    { "Freq color", T_TOGGLE, 1, F(freq_prop), 0, 1, 1, ONOFF, NULL, 0 },         /* the frequency takes the propagation colour of its band */
+    { "Enc filter", T_ENUM, 1, F(enc_filter), 0, 2, 1, EMIN, NULL, 0 },        /* worn encoders: recovers a lost edge, drops contact chatter */
+    { "Setup wizard", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_SETUP },       /* the first-run questions again */
+    { "Easy mode", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_EASY },          /* big-tile interface for beginners; EXPERT button to come back */
 };
 static const tile_t T_VISUAL[] = {
     { "THEME",       T_ENUM,   1, F(theme), 0, NTHEMES - 1, 1, THEMN, NULL, 0 },   /* volume knob while selected */
@@ -434,7 +441,7 @@ static const tile_t T_VISUAL[] = {
     { "IF offset",   T_TOGGLE, 1, F(if_shift_on), 0, 1, 1, ONOFF, NULL, 0 },      /* ON: dial above the LO (black strip at the right); OFF: dial on the LO */
     { "IF off kHz",  T_INT,    1, F(if_shift_khz), 1, 40, 1, NULL, "kHz", 0 },
 };
-static const tile_t T_MODE[] = {
+static const tile_t T_DECODE[] = {
     { "USB", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_USB },
     { "LSB", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_LSB },
     { "AM",  T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_AM },
@@ -447,12 +454,14 @@ static const tile_t T_MODE[] = {
     { "RTTY baud", T_ENUM,  1, F(rtty_baud_i), 0, 2, 1, BAUDN, NULL, 0 },
     { "RTTY shift", T_ENUM, 1, F(rtty_shift_i), 0, 4, 1, SHIFTN, NULL, 0 },
     { "RTTY reverse", T_TOGGLE, 1, F(rtty_rev), 0, 1, 1, ONOFF, NULL, 0 },
-    { "TOOLS",     T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_TOOLS },     /* scanner, satellites, log, map, RDS */
     { "LRPT image", T_ENUM, 1, F(lrpt_chan), 0, 6, 1, LRCH, NULL, 0 },      /* Meteor LRPT: colour or one channel */
     { "LRPT mod", T_ENUM, 1, F(lrpt_qpsk), 0, 1, 1, LRMD, NULL, 0 },        /* OQPSK (M2-3, M2-4) or QPSK (old M2) */
+    { "DMR voice",T_ENUM,   1, F(dmr_voice), 0, 3, 1, DMRVN, NULL, 0 },      /* DMR decoder: listen to a slot (AMBE+2 vocoder) */
+    { "P25 follow",T_ENUM,  1, F(p25_follow), 0, 2, 1, P25FN, NULL, 0 },      /* P25 decoder: follow voice grants (CLEAR = skip encrypted) */
+    { "TOOLS",     T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_TOOLS },     /* scanner, satellites, log, map, RDS */
 };
 
-/* TOOLS: scanner, satellites, log, world map, RDS (opened from the MODE menu, last tile) */
+/* TOOLS: scanner, satellites, log, world map, RDS (opened from the DECODIF. menu, last tile) */
 static const tile_t T_TOOLS[] = {
     { "Scanner",   T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, UIA_SCAN_TOGGLE },   /* start / stop */
     { "Scan from", T_ENUM,   1, F(scan_src), 0, 1, 1, SCSRC, NULL, 0 },
@@ -464,12 +473,6 @@ static const tile_t T_TOOLS[] = {
     { "RDS", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_RDS },      /* opens the RDS window, FM band only */
     { "World map", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_WORLD },   /* map, day/night, FT8 stations */
     { "Solar flux", T_INT, 3, F(sfi), 60, 300, 5, NULL, "SFI", 0 },                 /* band tiles: how active the Sun is (about 70 quiet .. 200 active) */
-    { "Setup wizard", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_SETUP },       /* the first-run questions again */
-    { "Easy mode", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_EASY },          /* big-tile interface for beginners; EXPERT button to come back */
-    { "Touch filter", T_ENUM,  1, F(touch_filter), 0, 3, 1, TFN, NULL, 0 },        /* ignores ghost touches: the contact must last 40/60/80 ms */
-    { "Power hold", T_ENUM,   1, F(power_hold), 0, 1, 1, PHN, NULL, 0 },          /* hold the power button: switch off (stock) or SLEEP (wakes at once) */
-    { "Freq color", T_TOGGLE, 1, F(freq_prop), 0, 1, 1, ONOFF, NULL, 0 },         /* the frequency takes the propagation colour of its band */
-    { "Enc filter", T_ENUM, 1, F(enc_filter), 0, 2, 1, EMIN, NULL, 0 },        /* worn encoders: recovers a lost edge, drops contact chatter */
 };
 static const tile_t T_CLOCKM[] = {
     { "Hour",   T_INT, 5, 0, 0, 23, 1, NULL, "", 0 },
@@ -545,11 +548,11 @@ static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", 
 static const tile_t *tiles(view_t v, int *n)
 {
     switch (v) {
-    case V_HARD:   *n = (int)(sizeof T_HARD / sizeof T_HARD[0]); return T_HARD;
+    case V_RECEPTOR:   *n = (int)(sizeof T_RECEPTOR / sizeof T_RECEPTOR[0]); return T_RECEPTOR;
     case V_AUDIO:  *n = (int)(sizeof T_AUDIO / sizeof T_AUDIO[0]); return T_AUDIO;
     case V_VISUAL: *n = (int)(sizeof T_VISUAL / sizeof T_VISUAL[0]); return T_VISUAL;
-    case V_MODE:   *n = (int)(sizeof T_MODE / sizeof T_MODE[0]); return T_MODE;
-    case V_NOISE:  *n = (int)(sizeof T_NOISE / sizeof T_NOISE[0]); return T_NOISE;
+    case V_DECODE:   *n = (int)(sizeof T_DECODE / sizeof T_DECODE[0]); return T_DECODE;
+    case V_SISTEMA:  *n = (int)(sizeof T_SISTEMA / sizeof T_SISTEMA[0]); return T_SISTEMA;
     case V_TOOLS:  *n = (int)(sizeof T_TOOLS / sizeof T_TOOLS[0]); return T_TOOLS;
     case V_CLOCK:  *n = (int)(sizeof T_CLOCKM / sizeof T_CLOCKM[0]); return T_CLOCKM;
     case V_E_LISTEN: *n = 15; return T_E_LISTEN;
@@ -601,8 +604,18 @@ static void tset(const tile_t *t, int32_t v)
 #define TILE_DY_C 43
 static bool tile_compact(void) { int n; return tiles(s_view, &n) && n > 3 * TILES_PER_ROW; }
 static int  tile_h(void)  { return tile_compact() ? TILE_H_C : TILE_H; }
+
+/* Paging: the grid has room for 4 compact rows of 5 (20 tiles) before the button bar. A menu
+ * with more tiles than that (AUDIO, at 22) is split into pages instead of shrinking further or
+ * running under the buttons; title_v()/tap_menu() draw and hit the "<" / ">" corners of the
+ * title strip. s_tile_page is reset whenever the view changes (go()) so a new menu always opens
+ * on page 1. */
+#define TILE_PAGE_SIZE (TILES_PER_ROW * 4)
+static int s_tile_page;
+static int tile_pages(view_t v) { int n; tiles(v, &n); return n > 0 ? (n + TILE_PAGE_SIZE - 1) / TILE_PAGE_SIZE : 1; }
 static void tile_rect(int i, int *x, int *y)
 {
+    i -= s_tile_page * TILE_PAGE_SIZE;
     *x = TILE_X0 + (i % TILES_PER_ROW) * TILE_DX;
     *y = TILE_Y0 + (i / TILES_PER_ROW) * (tile_compact() ? TILE_DY_C : TILE_DY);
 }
@@ -694,6 +707,19 @@ static void title(const char *t)
     gfx_fill(0, CONT_Y + 19, 480, 1, TH->round ? mixc(CYAN, BG, 150) : GRID);
     gfx_fill(0, CONT_Y + 20, 480, CONT_H - 20, BG);
     gfx_text((480 - w) / 2, CONT_Y + 2, &font_small, t, FG, PANEL);
+}
+
+/* title() for a tile menu: when it has more than one page (AUDIO, at 22 tiles), appends the
+ * page count and draws "<" / ">" in the strip's corners; tap_menu() hits those same corners. */
+static void title_v(const char *base)
+{
+    const int pages = tile_pages(s_view);
+    if (pages <= 1) { title(base); return; }
+    if (s_tile_page >= pages) s_tile_page = pages - 1;
+    char t[40]; snprintf(t, sizeof t, "%s  (%d/%d)", base, s_tile_page + 1, pages);
+    title(t);
+    gfx_text(6, CONT_Y + 2, &font_small, "<", s_tile_page > 0 ? FG : DIM, PANEL);
+    gfx_text(466, CONT_Y + 2, &font_small, ">", s_tile_page + 1 < pages ? FG : DIM, PANEL);
 }
 
 /* ---------------------------------------------------------------- BAND */
@@ -1218,7 +1244,7 @@ static void draw_header(void)
     if (changed(E_DOT, b)) gfx_fill(ICON_X + 6, FQ_Y + 32, 10, 8, ST->dirty_settings ? ORANGE : flash ? GREEN : BG);
 }
 
-static const char *const BTN_T[6] = { "HARD", "AUDIO", "VISUAL", "NOISE", "MODE", "BAND" };
+static const char *const BTN_T[6] = { "RECEPTOR", "AUDIO", "PANTALLA", "SISTEMA", "DECODIF.", "BAND" };
 static const char *const BTN_E[6] = { "LISTEN", "TUNE", "SOUND", "SCREEN", "MORE", "EXPERT" };
 static void draw_buttons(void)
 {
@@ -1226,8 +1252,8 @@ static void draw_buttons(void)
     snprintf(b, sizeof b, "%d%d", (int)s_view, (int)S->easy_mode);
     if (!changed(E_BTNS, b)) return;
     for (int i = 0; i < 6; ++i) {
-        bool on = S->easy_mode ? (i < 5 && s_view == (view_t)(V_E_LISTEN + i)) : (i == 0 && (s_view == V_HARD || s_view == V_CLOCK)) || (i == 1 && s_view == V_AUDIO) ||
-                  (i == 2 && s_view == V_VISUAL) || (i == 3 && s_view == V_NOISE) || (i == 4 && (s_view == V_MODE || s_view == V_TOOLS || s_view == V_RDS || s_view == V_WORLD || s_view == V_QTH || s_view == V_LOG || s_view == V_SAT || s_view == V_FT || s_view == V_DEC)) || (i == 5 && s_view == V_BAND);
+        bool on = S->easy_mode ? (i < 5 && s_view == (view_t)(V_E_LISTEN + i)) : (i == 0 && (s_view == V_RECEPTOR || s_view == V_CLOCK)) || (i == 1 && s_view == V_AUDIO) ||
+                  (i == 2 && s_view == V_VISUAL) || (i == 3 && s_view == V_SISTEMA) || (i == 4 && (s_view == V_DECODE || s_view == V_TOOLS || s_view == V_RDS || s_view == V_WORLD || s_view == V_QTH || s_view == V_LOG || s_view == V_SAT || s_view == V_FT || s_view == V_DEC)) || (i == 5 && s_view == V_BAND);
         const int bx = i * BTN_W + 2, bw = BTN_W - 4, by = BTN_Y + 3, bh = BTN_H - 6;      /* a rounded pad inside the touch cell */
         const gfx_color_t fc = on ? BTN_ON : BTN_BG;
         gfx_fill(i * BTN_W, BTN_Y, BTN_W, BTN_H, BG);
@@ -1294,7 +1320,7 @@ static void rds_split(const char *rt, char *l1, char *l2)
 static void draw_rds(bool all)
 {
     if (!rds_band()) {                                   /* tuned out of the band: back to the main screen */
-        s_view = home_view(); s_sel = -1; s_content_dirty = true;
+        s_view = home_view(); s_tile_page = 0; s_sel = -1; s_content_dirty = true;
         return;
     }
     const ui_rds_t *r = &ST->rds;
@@ -1738,7 +1764,7 @@ static ui_action_t tap_dec(int x, int y)
         int tx, ty; dm_rect(i, &tx, &ty);
         if (x >= tx && x < tx + DM_TW && y >= ty && y < ty + DM_TH) {
             S->decoder = (uint8_t)i;
-            s_view = V_MODE; s_sel = -1; s_content_dirty = true; s_cache[E_DEC][0] = 0;       /* back to the MODE menu */
+            s_view = V_DECODE; s_tile_page = 0; s_sel = -1; s_content_dirty = true; s_cache[E_DEC][0] = 0;       /* back to the DECODIF. menu */
             break;
         }
     }
@@ -2185,14 +2211,14 @@ static void su_finish(void)
 {
     s_su = -1;
     S->setup_done = 1;
-    s_view = home_view(); s_sel = -1; s_flt_focus = s_flt_pbt = false;
+    s_view = home_view(); s_tile_page = 0; s_sel = -1; s_flt_focus = s_flt_pbt = false;
     s_need_full = true; s_content_dirty = true;
 }
 static void su_next(void) { if (s_su >= SU_PAGES - 1) su_finish(); else su_goto(s_su + 1); }
 
 void ui_setup_start(void)
 {
-    s_view = home_view(); s_flt_focus = s_flt_pbt = false;
+    s_view = home_view(); s_tile_page = 0; s_flt_focus = s_flt_pbt = false;
     su_goto(0);
 }
 bool ui_setup_active(void) { return s_su >= 0; }
@@ -2272,12 +2298,12 @@ static void draw_content(void)
     if (!s_content_dirty) return;
     s_content_dirty = false;
     switch (s_view) {
-    case V_HARD:   title("HARD SETTING"); break;
-    case V_AUDIO:  title("AUDIO SETTING"); break;
-    case V_VISUAL: title("VISUAL SETTING"); break;
-    case V_MODE:   title("SELECT MODE"); break;
-    case V_NOISE:  title("NOISE SETTING"); break;
-    case V_TOOLS:  title("TOOLS"); break;
+    case V_RECEPTOR: title_v("RECEPTOR"); break;
+    case V_AUDIO:    title_v("AUDIO"); break;
+    case V_VISUAL:   title_v("PANTALLA"); break;
+    case V_DECODE:   title_v("DECODIF. / MODO"); break;
+    case V_SISTEMA:  title_v("SISTEMA"); break;
+    case V_TOOLS:    title_v("TOOLS"); break;
     case V_E_LISTEN: title("LISTEN: tap one. Green good, red poor, blue local"); break;
     case V_E_TUNE:   title("TUNE: steps, type a frequency, or pick how it sounds"); break;
     case V_E_SOUND:  title("SOUND: volume, noise and output"); break;
@@ -2298,7 +2324,8 @@ static void draw_content(void)
     default: return;
     }
     int n; tiles(s_view, &n);
-    for (int i = 0; i < n; ++i) draw_tile(s_view, i);
+    int lo = s_tile_page * TILE_PAGE_SIZE, hi = lo + TILE_PAGE_SIZE; if (hi > n) hi = n;
+    for (int i = lo; i < hi; ++i) draw_tile(s_view, i);
 }
 
 /* ---------------------------------------------------------------- splash
@@ -2438,7 +2465,7 @@ void ui_init(settings_t *s, ui_status_t *st, spec_t *spec)
 {
     S = s; ST = st; SP = spec;
     theme_apply();
-    s_view = home_view(); s_sel = -1; s_ndec = 0;
+    s_view = home_view(); s_tile_page = 0; s_sel = -1; s_ndec = 0;
     ui_full_redraw();
 }
 
@@ -2477,6 +2504,7 @@ static void go(view_t v)
     if (s_view == V_SSTV) { s_view = V_MAIN; s_need_full = true; }
     s_view = (s_view == v) ? home_view() : v;
     s_sel = -1; s_flt_focus = s_flt_pbt = false;
+    s_tile_page = 0;
     s_content_dirty = true;
     if (s_view == V_CLOCK) {
         int64_t t = ST->utc_ms / 1000;
@@ -2495,7 +2523,8 @@ static void go(view_t v)
 
 static int hit_tile(int x, int y, int n)
 {
-    for (int i = 0; i < n; ++i) {
+    int lo = s_tile_page * TILE_PAGE_SIZE, hi = lo + TILE_PAGE_SIZE; if (hi > n) hi = n;
+    for (int i = lo; i < hi; ++i) {
         int tx, ty; tile_rect(i, &tx, &ty);
         if (x >= tx && x < tx + TILE_W && y >= ty && y < ty + tile_h()) return i;
     }
@@ -2511,13 +2540,21 @@ static void retile(int old, int now)
 static void easy_set(bool on)
 {
     S->easy_mode = on ? 1 : 0;
-    s_view = home_view(); s_sel = -1; s_flt_focus = s_flt_pbt = false;
+    s_view = home_view(); s_tile_page = 0; s_sel = -1; s_flt_focus = s_flt_pbt = false;
     s_need_full = true; s_content_dirty = true;
 }
 
 static ui_action_t tap_menu(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
+    if (y >= CONT_Y + 2 && y < CONT_Y + 19) {                 /* the title strip: "<" / ">" page turn */
+        const int pages = tile_pages(s_view);
+        if (pages > 1) {
+            if (x < 24 && s_tile_page > 0) { s_tile_page--; s_sel = -1; s_content_dirty = true; }
+            else if (x >= 456 && s_tile_page + 1 < pages) { s_tile_page++; s_sel = -1; s_content_dirty = true; }
+            return a;
+        }
+    }
     int n; const tile_t *t = tiles(s_view, &n);
     int i = hit_tile(x, y, n);
     if (i < 0) return a;
@@ -2653,8 +2690,8 @@ static ui_action_t tap(int x, int y)
     if (y >= BTN_Y) {                                    /* bottom buttons */
         int b = x / BTN_W;
         if (S->easy_mode) { if (b == 5) easy_set(false); else go((view_t)(V_E_LISTEN + b)); return a; }
-        if (b == 0) go(V_HARD); else if (b == 1) go(V_AUDIO); else if (b == 2) go(V_VISUAL);
-        else if (b == 3) go(V_NOISE); else if (b == 4) go(V_MODE); else if (b == 5) go(V_BAND);
+        if (b == 0) go(V_RECEPTOR); else if (b == 1) go(V_AUDIO); else if (b == 2) go(V_VISUAL);
+        else if (b == 3) go(V_SISTEMA); else if (b == 4) go(V_DECODE); else if (b == 5) go(V_BAND);
         return a;
     }
     if (S->easy_mode && y < CONT_Y && !(y >= HDR_Y && y < BAR_Y - 2 && x >= RD_W)) return a;   /* EASY: only the frequency and the output icon react up here */
@@ -2668,7 +2705,7 @@ static ui_action_t tap(int x, int y)
             case E_AGC: S->agc_mode = (uint8_t)((S->agc_mode + 1) % AGC_COUNT); break;
             case E_ANT: S->ant_hiz ^= 1; break;
             case E_PRE: S->preamp ^= 1; break;
-            case E_MODE: go(V_MODE); break;
+            case E_MODE: go(V_DECODE); break;
             case E_FLT:                                   /* tap: edit edges -> slide passband (PBT) -> off */
                 if (!s_flt_focus) s_flt_focus = true;
                 else if (!s_flt_pbt) s_flt_pbt = true;
@@ -2680,7 +2717,7 @@ static ui_action_t tap(int x, int y)
         return a;
     }
     if (y < CONT_Y) {
-        if (y >= BAR_Y - 2) go(V_HARD);                  /* stock: signal level (the bar) -> HARD */
+        if (y >= BAR_Y - 2) go(V_RECEPTOR);                  /* stock: signal level (the bar) -> HARD */
         else if (x < RD_W) S->meter_dbm ^= 1;            /* the readout: SNR <-> dBm */
         else if (x < ICON_X) go(V_KEYPAD);              /* stock: frequency -> direct entry */
         else S->out = (uint8_t)((S->out + 2) % 3);       /* output icon cycles */
@@ -2880,7 +2917,7 @@ ui_action_t ui_knob_button(int knob, ui_btn_t ev)
     if (s_su >= 0) return a;
     if (knob == 3 && ev == UIB_LONG && s_view == V_MAIN) { a.kind = UIA_RESET_SETTINGS; return a; }   /* manual §6.1 */
     if (!is_home() || s_flt_focus) {                                   /* stock: a knob press leaves a menu */
-        if (ev == UIB_SHORT) { s_view = home_view(); s_flt_focus = s_flt_pbt = false; s_sel = -1; s_content_dirty = true; }
+        if (ev == UIB_SHORT) { s_view = home_view(); s_tile_page = 0; s_flt_focus = s_flt_pbt = false; s_sel = -1; s_content_dirty = true; }
         return a;
     }
     if (knob == 1) {
