@@ -9,7 +9,16 @@ uint8_t ft6x36_init(void)
     touch_reset_pin(false); touch_delay_ms(10);
     touch_reset_pin(true);  touch_delay_ms(300);        /* release, 300 ms boot */
     uint8_t id = 0;
-    if (!touch_i2c_read(0xA3, &id) || (id != 0x36 && id != 0x64)) return 0;
+    /* Stock chip IDs are 0x36 / 0x64, but clones answer with all sorts of other values (0x06 seen
+     * on a "hola-SDR" clone, issue #31) — any real chip on the bus beats a fixed allowlist. Only
+     * 0x00 (bus idle / no pull-up) and 0xFF (bus stuck high) mean nothing answered; a few retries
+     * cover a controller that's still waking up after reset. */
+    for (int tries = 0; tries < 5; ++tries) {
+        if (touch_i2c_read(0xA3, &id) && id != 0x00 && id != 0xFF) break;
+        id = 0;
+        if (tries < 4) touch_delay_ms(50);
+    }
+    if (!id) return 0;
     touch_delay_ms(20);
     static const uint8_t W[][2] = { {0x86,0x01}, {0x87,0x02}, {0x89,0x1E}, {0x88,0x04}, {0xA5,0x01}, {0xA4,0x00} };
     for (unsigned i = 0; i < sizeof W / sizeof W[0]; ++i) touch_i2c_write(W[i][0], W[i][1]);
