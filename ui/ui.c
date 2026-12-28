@@ -710,7 +710,10 @@ static void title(const char *t)
 }
 
 /* title() for a tile menu: when it has more than one page (AUDIO, at 22 tiles), appends the
- * page count and draws "<" / ">" in the strip's corners; tap_menu() hits those same corners. */
+ * page count and draws two wide "<" / ">" pads in the strip's corners, the full 17 px the strip
+ * allows — a bare glyph was too small to hit reliably. tap_menu() hits the same two rectangles
+ * (TILE_PAGE_W). */
+#define TILE_PAGE_W 58
 static void title_v(const char *base)
 {
     const int pages = tile_pages(s_view);
@@ -718,8 +721,11 @@ static void title_v(const char *base)
     if (s_tile_page >= pages) s_tile_page = pages - 1;
     char t[40]; snprintf(t, sizeof t, "%s  (%d/%d)", base, s_tile_page + 1, pages);
     title(t);
-    gfx_text(6, CONT_Y + 2, &font_small, "<", s_tile_page > 0 ? FG : DIM, PANEL);
-    gfx_text(466, CONT_Y + 2, &font_small, ">", s_tile_page + 1 < pages ? FG : DIM, PANEL);
+    const bool can_prev = s_tile_page > 0, can_next = s_tile_page + 1 < pages;
+    pillbox(2, CONT_Y + 3, TILE_PAGE_W, 14, 6, can_prev ? BTN_ON : BTN_BG, TH->edge);
+    pillbox(480 - TILE_PAGE_W - 2, CONT_Y + 3, TILE_PAGE_W, 14, 6, can_next ? BTN_ON : BTN_BG, TH->edge);
+    gfx_text(2 + (TILE_PAGE_W - tiny_w("< PAGINA")) / 2, CONT_Y + 5, &font_tiny, "< PAGINA", can_prev ? FG : DIM, can_prev ? BTN_ON : BTN_BG);
+    gfx_text(480 - TILE_PAGE_W - 2 + (TILE_PAGE_W - tiny_w("PAGINA >")) / 2, CONT_Y + 5, &font_tiny, "PAGINA >", can_next ? FG : DIM, can_next ? BTN_ON : BTN_BG);
 }
 
 /* ---------------------------------------------------------------- BAND */
@@ -1259,8 +1265,10 @@ static void draw_buttons(void)
         gfx_fill(i * BTN_W, BTN_Y, BTN_W, BTN_H, BG);
         pillbox(bx, by, bw, bh, 12, fc, TH->edge);
         const char *bl = S->easy_mode ? BTN_E[i] : BTN_T[i];
-        int w = gfx_text_width(&font_med, bl);
-        gfx_text(bx + (bw - w) / 2, by + (bh - font_med.h) / 2, &font_med, bl, FG, fc);
+        const gfx_font_t *bf = gfx_text_width(&font_med, bl) <= bw - 6 ? &font_med
+                             : gfx_text_width(&font_small, bl) <= bw - 4 ? &font_small : &font_tiny;   /* RECEPTOR / PANTALLA / DECODIF. don't fit font_med at 80 px */
+        int w = gfx_text_width(bf, bl);
+        gfx_text(bx + (bw - w) / 2, by + (bh - bf->h) / 2, bf, bl, FG, fc);
         if (on && TH->round) rfill(bx + 20, by + bh - 7, bw - 40, 3, CYAN, 1);            /* "lit" marker */
     }
 }
@@ -2547,11 +2555,11 @@ static void easy_set(bool on)
 static ui_action_t tap_menu(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
-    if (y >= CONT_Y + 2 && y < CONT_Y + 19) {                 /* the title strip: "<" / ">" page turn */
+    if (y >= CONT_Y + 2 && y < CONT_Y + 19) {                 /* the title strip: the "< PAGINA" / "PAGINA >" pads */
         const int pages = tile_pages(s_view);
         if (pages > 1) {
-            if (x < 24 && s_tile_page > 0) { s_tile_page--; s_sel = -1; s_content_dirty = true; }
-            else if (x >= 456 && s_tile_page + 1 < pages) { s_tile_page++; s_sel = -1; s_content_dirty = true; }
+            if (x < 2 + TILE_PAGE_W && s_tile_page > 0) { s_tile_page--; s_sel = -1; s_content_dirty = true; }
+            else if (x >= 480 - TILE_PAGE_W - 2 && s_tile_page + 1 < pages) { s_tile_page++; s_sel = -1; s_content_dirty = true; }
             return a;
         }
     }
