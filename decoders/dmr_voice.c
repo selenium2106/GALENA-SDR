@@ -159,6 +159,41 @@ void dmr_voice_frame_imbe(const uint8_t fr[8][23], void *user)
     push_pcm(v, pcm);
 }
 
+/* D-STAR: one AMBE frame (4 x 24 bits, dstar_rx's own bit order — see dstar_rx.h) every 20 ms,
+ * one at a time (no burst like DMR's 3-at-once or P25's 9-at-once), so the plain DMR prefill is
+ * already generous for it. NULL = lost frame. user = dmr_voice_t* (one voice object per mode, as
+ * for P25 above). */
+void dmr_voice_frame_dstar(const uint8_t fr[4][24], void *user)
+{
+    dmr_voice_t *v = (dmr_voice_t *)user;
+    if (!v || v->mode == DMRV_OFF) return;
+    if (v->slot == 0) { v->slot = 1; vreset(v); }
+    v->idle = 0;
+    if (v->muted[1]) return;
+    float pcm[160];
+    if (!fr) {
+        if (++v->lost <= 3 && v->frames) {
+            mbe_useLastMbeParms(&v->cur, &v->prev);
+            mbe_moveMbeParms(&v->cur, &v->prev);
+            mbe_spectralAmpEnhance(&v->cur);
+            mbe_synthesizeSpeechf(pcm, &v->cur, &v->prev_enh, 3);
+            mbe_moveMbeParms(&v->cur, &v->prev_enh);
+        } else {
+            mbe_synthesizeSilencef(pcm);
+            if (v->lost == 4) mbe_initMbeParms(&v->cur, &v->prev, &v->prev_enh);
+        }
+        v->concealed++;
+    } else {
+        char f[4][24], d[49], es[64];
+        for (int i = 0; i < 4; ++i) for (int j = 0; j < 24; ++j) f[i][j] = (char)fr[i][j];
+        int e1 = 0, e2 = 0;
+        mbe_processAmbe3600x2400Framef(pcm, &e1, &e2, es, f, d, &v->cur, &v->prev, &v->prev_enh, 3);
+        if (v->lost && v->lost < 20) v->gaps++;
+        v->frames++; v->errs += (uint32_t)e2; v->lost = 0;
+    }
+    push_pcm(v, pcm);
+}
+
 int dmr_voice_pull(dmr_voice_t *v, float *out, size_t n)
 {
     if (!v) { memset(out, 0, n * sizeof *out); return 0; }
