@@ -56,6 +56,7 @@ int main(void)
     CHECK(feed(&c, "DFU\n") == CMD_DFU, "DFU LF");
     CHECK(feed(&c, "help\r") == CMD_HELP, "help");
     CHECK(feed(&c, "?\r") == CMD_HELP, "?");
+    CHECK(feed(&c, "freq\r") == CMD_FREQQ, "freq");
     CHECK(feed(&c, "ver\r") == CMD_VERSION, "ver");
     CHECK(feed(&c, "dfx\b\x7f" "fu\r") == CMD_DFU, "backspace");
     CHECK(feed(&c, "\r") == CMD_EMPTY, "empty line");

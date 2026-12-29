@@ -45,6 +45,7 @@ typedef enum {
     CMD_MEM,                                  /* arg = N (1..50) | (mode + 1) << 8 (0: clear), arg2 = Hz */
     CMD_CAT_FREQ, CMD_CAT_MODE, CMD_CAT_AF,     /* from the CAT port: arg = Hz / TS-480 mode / 0..255 */
     CMD_IQREC,                                  /* arg = 1 start / 0 stop: raw I/Q of the 32 kHz decoder feed, binary, on this same port */
+    CMD_FREQQ,                                  /* query: reports the current dial frequency + mode, same line format as the boot banner */
 } cmd_t;
 
 typedef struct {

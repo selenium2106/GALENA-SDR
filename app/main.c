@@ -1711,6 +1711,9 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
                    (unsigned)sizeof(settings_t), memcmp(&s_set, &s_saved, sizeof s_set) ? "unsaved changes" : "saved",
                    battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()), rtc_ok() ? "running" : "off");
         return;
+    case CMD_FREQQ:
+        rtt_printf("tune dial %lu Hz %s\n> ", (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode));
+        return;
     case CMD_SAVE: save_settings("console"); rtt_printf("> "); return;
     case CMD_FRAMSCAN:
         for (uint32_t blk = 0; blk < 32; ++blk) {
