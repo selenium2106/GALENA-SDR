@@ -46,6 +46,8 @@ let port=null, reader=null, writer=null, texto="";
 let quiere=false;          // el usuario quiere estar conectado (reconecta solo tras un reinicio)
 let sesionId=0;
 let grabando=false, iqChunks=[], iqBytes=0;    // grabador de I/Q (consola en binario mientras dura)
+let capturandoFreq=false, capturaFreq="";      // respuesta del comando "freq", leída antes de grabar
+let freqHz=0, freqModo="";                     // frecuencia/modo capturados para el nombre y el comentario del .wav
 
 if(!("serial" in navigator)){ $("aviso").style.display="block"; $("conectar").disabled=true; }
 
@@ -83,7 +85,9 @@ async function leer(){
             iqChunks.push(value); iqBytes+=value.length;
             estado.textContent="Grabando I/Q... "+(iqBytes/128000).toFixed(1)+" s ("+(iqBytes/1024).toFixed(0)+" KB)";
           } else {
-            agregar(dec.decode(value,{stream:true}).replace(/\r(?!\n)/g,"\n"));
+            const t=dec.decode(value,{stream:true}).replace(/\r(?!\n)/g,"\n");
+            if(capturandoFreq) capturaFreq+=t;
+            agregar(t);
           }
         }
       }finally{ reader.releaseLock(); reader=null; }
@@ -159,19 +163,38 @@ $("hora").onclick=async()=>{
 };
 // Encabezado WAV mínimo: estéreo 16 bits, I en el canal izquierdo, Q en el derecho (el mismo
 // formato que abre SDR# como grabación I/Q). sampleRate=32000: la I/Q de los decodificadores
-// digitales (comando `iq` de la consola), no la de 160 kHz de `usbaudio`.
-function wavHeader(dataLen,sampleRate){
-  const b=new ArrayBuffer(44), v=new DataView(b), s=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
-  s(0,"RIFF"); v.setUint32(4,36+dataLen,true); s(8,"WAVE"); s(12,"fmt ");
-  v.setUint32(16,16,true); v.setUint16(20,1,true);                 // PCM
-  v.setUint16(22,2,true); v.setUint32(24,sampleRate,true);          // 2 canales
+// digitales (comando `iq` de la consola), no la de 160 kHz de `usbaudio`. Un chunk LIST/INFO
+// estándar (ICMT) lleva la frecuencia central, el modo y la hora — lo que RTL-SDR/SDR# resuelven
+// con el nombre del archivo o su propio formato, aquí queda adentro del .wav mismo, legible por
+// cualquier herramienta que entienda metadatos WAV estándar (no hace falta parsear el nombre).
+function wavHeader(dataLen,sampleRate,comentario){
+  const cm=comentario||"";
+  const infoBytes=cm.length+1+((cm.length+1)%2);          // texto + NUL, a largo par
+  const listChunkLen=4+(4+4+infoBytes);                   // "INFO" + ("ICMT" + size + datos)
+  const headerLen=12+(8+16)+(8+listChunkLen)+8;           // RIFF+WAVE, fmt, LIST/INFO, data
+  const b=new ArrayBuffer(headerLen), v=new DataView(b);
+  const s=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
+  s(0,"RIFF"); v.setUint32(4,headerLen-8+dataLen,true); s(8,"WAVE");
+  s(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true);
+  v.setUint16(22,2,true); v.setUint32(24,sampleRate,true);
   v.setUint32(28,sampleRate*4,true); v.setUint16(32,4,true); v.setUint16(34,16,true);
-  s(36,"data"); v.setUint32(40,dataLen,true);
+  let o=36;
+  s(o,"LIST"); v.setUint32(o+4,listChunkLen,true); s(o+8,"INFO");
+  s(o+12,"ICMT"); v.setUint32(o+16,infoBytes,true); s(o+20,cm);
+  o+=8+listChunkLen;
+  s(o,"data"); v.setUint32(o+4,dataLen,true);
   return new Uint8Array(b);
 }
 $("iq").onclick=async()=>{
   if(!writer) return;
   if(!grabando){
+    freqHz=0; freqModo="";
+    capturaFreq=""; capturandoFreq=true;
+    await writer.write(new TextEncoder().encode("freq\r\n"));
+    await dormir(200);
+    capturandoFreq=false;
+    const m=capturaFreq.match(/tune dial (\d+) Hz (\S+)/);
+    if(m){ freqHz=parseInt(m[1],10); freqModo=m[2]; }
     iqChunks=[]; iqBytes=0; grabando=true;
     $("iq").textContent="Detener grabación";
     await writer.write(new TextEncoder().encode("iq on\r\n"));
@@ -187,9 +210,12 @@ $("iq").onclick=async()=>{
       const datos=new Uint8Array(iqBytes); let o=0;
       for(const c of iqChunks){ datos.set(c,o); o+=c.length; }
       const d=new Date(), p=n=>String(n).padStart(2,"0");
-      const nombre="galena-iq-"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+".wav";
+      const sello=d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());
+      const freqTag=freqHz>0?"-"+freqHz+"Hz":"";                 // estilo SDR#: frecuencia en el nombre
+      const nombre="galena-iq-"+sello+freqTag+".wav";
+      const comentario=freqHz>0?("GALENA SDR  "+freqHz+" Hz  modo "+freqModo+"  "+d.toISOString()):("GALENA SDR  "+d.toISOString());
       const a=document.createElement("a");
-      a.href=URL.createObjectURL(new Blob([wavHeader(datos.length,32000),datos],{type:"audio/wav"}));
+      a.href=URL.createObjectURL(new Blob([wavHeader(datos.length,32000,comentario),datos],{type:"audio/wav"}));
       a.download=nombre; a.click(); URL.revokeObjectURL(a.href);
     }
     iqChunks=[];

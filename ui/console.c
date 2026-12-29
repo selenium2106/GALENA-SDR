@@ -36,6 +36,7 @@ const char CONSOLE_HELP[] =
     "  sfi N        solar flux for the band tiles (60..300); sfi = show (tools/prop_load.py sends it)\r\n"
     "  tz H          clock shown on screen = UTC + H hours (-12..14), e.g. tz -5; tz = show\r\n"
     "  status        boot report again: FRAM, settings, RTC, battery, receiver\r\n"
+    "  freq          current dial frequency and mode, same line as the boot banner's\r\n"
     "  save          save the settings to FRAM now\r\n"
     "  nrbench       time the neural noise-reduction network (2 s of hops)\r\n"
     "  fram ADDR     hex dump of 32 FRAM bytes (read only)\r\n"
@@ -273,6 +274,7 @@ static cmd_t parse(cline_t *c)
         if (eq(w, "ver") || eq(w, "version")) return CMD_VERSION;
         if (eq(w, "dfu")) return CMD_DFU;
         if (eq(w, "status")) return CMD_STATUS;
+        if (eq(w, "freq")) return CMD_FREQQ;
         if (eq(w, "save")) return CMD_SAVE;
         if (eq(w, "nrbench")) return CMD_NRBENCH;
         if (eq(w, "tz")) { c->arg = 100; return CMD_TZ; }
