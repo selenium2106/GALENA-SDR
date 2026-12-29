@@ -28,8 +28,10 @@
 static char    s_logbuf[8192];
 static cring_t s_log = { s_logbuf, sizeof s_logbuf, 0, 0, 0 };
 /* I/Q recorder (console `iq on`): raw bytes, no CRLF translation. 16384 bytes = 4096 complex
- * samples = 128 ms at the 32 kHz decoder feed — enough slack for one USB pump tick's jitter. */
-static char    s_iqbuf[16384];
+ * samples = 128 ms at the 32 kHz decoder feed — enough slack for one USB pump tick's jitter.
+ * DTCM is reserved for stack + hot state (see usb_audio.c): this one goes to AXI-SRAM instead. */
+#define AXI __attribute__((section(".axisram")))
+AXI static char s_iqbuf[16384];
 static cring_t s_iq = { s_iqbuf, sizeof s_iqbuf, 0, 0, 0 };
 static volatile bool s_iqrec;
 static cline_t s_cmd;
