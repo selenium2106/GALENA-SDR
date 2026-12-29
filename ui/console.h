@@ -24,6 +24,9 @@ uint32_t cring_used(const cring_t *r);
 /* copies s, turning "\n" into "\r\n"; drops what does not fit (whole log line
  * granularity is not guaranteed). Returns bytes stored. */
 uint32_t cring_put_crlf(cring_t *r, const char *s, uint32_t n);
+/* like cring_put_crlf but copies bytes verbatim (no '\n' -> "\r\n"): for binary data (the I/Q
+ * recorder), where turning a 0x0a byte into two bytes would desync the stream. */
+uint32_t cring_put_raw(cring_t *r, const void *s, uint32_t n);
 uint32_t cring_get(cring_t *r, char *out, uint32_t max);
 uint32_t cring_take_dropped(cring_t *r);
 
@@ -41,6 +44,7 @@ typedef enum {
     CMD_TLE,                                  /* arg = N (1..8) | line (1|2) << 8, the TLE line in g_con_text */
     CMD_MEM,                                  /* arg = N (1..50) | (mode + 1) << 8 (0: clear), arg2 = Hz */
     CMD_CAT_FREQ, CMD_CAT_MODE, CMD_CAT_AF,     /* from the CAT port: arg = Hz / TS-480 mode / 0..255 */
+    CMD_IQREC,                                  /* arg = 1 start / 0 stop: raw I/Q of the 32 kHz decoder feed, binary, on this same port */
 } cmd_t;
 
 typedef struct {

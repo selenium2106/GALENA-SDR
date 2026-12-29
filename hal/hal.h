@@ -101,4 +101,6 @@ void     usb_tick_1khz(void);        /* from SysTick */
 void     usb_log_write(const char *s, unsigned n);
 bool     usb_take_request(int *cmd, int32_t *arg, int32_t *arg2);   /* console radio command (ui/console.h cmd_t) */
 void     usb_cat_publish(uint32_t hz, int ts_mode, int smeter, int af); /* values CAT reads report */
+bool     usb_iqrec_active(void);            /* console `iq on`: push samples (cheap no-op otherwise) */
+void     usb_iq_push(const void *iq, unsigned n_samples);  /* iq: sonde_iq_sample_t[n_samples] (int16 re, im) */
 #endif

@@ -41,7 +41,10 @@ const char CONSOLE_HELP[] =
     "  fram ADDR     hex dump of 32 FRAM bytes (read only)\r\n"
     "  framscan      per 1 KB FRAM block: blank (00/ff) or used, highest used byte\r\n"
     "  usbaudio      restart once with USB audio (16 kHz audio + 160 kHz I/Q);\r\n"
-    "                any reset returns to the normal USB layout\r\n";
+    "                any reset returns to the normal USB layout\r\n"
+    "  iq on|off     raw I/Q of the 32 kHz decoder feed (16-bit I, 16-bit Q, little-endian,\r\n"
+    "                continuous), binary, on this same port; needs dec dmr|p25|sonde|pocsag|ais.\r\n"
+    "                While on, this port carries only that binary stream, no text, until iq off\r\n";
 
 void cring_init(cring_t *r, char *buf, uint32_t size_pow2)
 {
@@ -73,6 +76,17 @@ uint32_t cring_put_crlf(cring_t *r, const char *s, uint32_t n)
             r->dropped += n - i;
             break;
         }
+    }
+    return stored;
+}
+
+uint32_t cring_put_raw(cring_t *r, const void *s, uint32_t n)
+{
+    const char *p = (const char *)s;
+    uint32_t stored = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (!put1(r, p[i])) { r->dropped += n - i; break; }
+        stored++;
     }
     return stored;
 }
@@ -277,6 +291,7 @@ static cmd_t parse(cline_t *c)
         { "preamp", CMD_PREAMP, 0, 1, true },
         { "codec", CMD_CODEC, 0, 79, false },
         { "fram", CMD_FRAM, 0, 0xffff, false },
+        { "iq", CMD_IQREC, 0, 1, true },
     };
     for (unsigned i = 0; i < sizeof T / sizeof T[0]; ++i) {
         if (!eq(w, T[i].name)) continue;
