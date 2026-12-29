@@ -1,23 +1,37 @@
 /* dstar_rx.h — D-STAR (DV mode) call-information + voice decoder, main-loop side.
  *
- * STATUS (this commit): the header FEC chain (descrambler, bit interleaver, rate-1/2 K=3
- * Viterbi decoder, CRC-CCITT) and the voice-frame -> AMBE bit mapping are implemented and
- * verified against a synthetic round trip (host/test_dstar.c: encode with the same tables,
- * decode, byte-for-byte match). The GMSK front end (symbol timing recovery, sync acquisition
- * from real 32 kHz baseband) is NOT implemented yet — dstar_rx_process() is a stub. That is
- * the next step; it needs either a careful port of MMDVM's sample-accurate sync correlator
- * or real captured D-STAR I/Q to test against (see docs/consola's `iq` recorder).
+ * STATUS (this commit): the full chain is implemented — header FEC (descrambler, bit
+ * interleaver, rate-1/2 K=3 Viterbi, CRC-CCITT), voice-frame -> AMBE bit mapping, AND the GMSK
+ * front end (channel filter + FM discriminator + 48 kHz/10-phase resample, same design as
+ * dmr_rx.c; binary slicer + sync correlator against FRAME_SYNC/DATA_SYNC/END_SYNC). Tested
+ * end-to-end in host/test_dstar.c against a synthetic GMSK signal (own from-scratch modulator,
+ * standard Gaussian-pulse-shaping + FM — not derived from any licensed source): sync
+ * acquisition, header decode and voice-frame streaming through the real front end all check
+ * out.
  *
- * Input (once the front end exists): complex int16 baseband at 32 kHz, same convention as
- * dmr_rx / p25_rx (dial frequency at 0 Hz). D-STAR DV is GMSK at 4800 baud (one bit per
- * symbol — no dibit slicing like DMR/NXDN's 4FSK).
+ * KNOWN LIMITATION (found while building that test, not yet fixed): dstar_rx_process() locks
+ * the symbol phase once, at FRAME_SYNC, and never re-adjusts it. With a perfectly matched
+ * clock this is fine, but any small timing-rate difference between transmitter and receiver —
+ * normal between two independent crystals, and present even in the synthetic test at ~1000
+ * symbols in — accumulates and eventually misaligns frame boundaries, which is exactly why the
+ * 24-bit DATA_SYNC marker repeats every 21st voice/data frame in the real protocol. The decoder
+ * counts frames but does not yet re-sync on that marker — doing so (and, ideally, nudging the
+ * locked phase by a fraction of a symbol on each hit rather than only re-arming wholesale) is
+ * the next piece needed before a real, multi-second D-STAR call stays decoded all the way
+ * through. A real captured signal (the console's `iq` recorder, once a radio hears D-STAR
+ * traffic) is still the way to confirm sync acquisition itself against a real transmitter's
+ * GMSK waveform, which the synthetic test can't fully stand in for.
+ *
+ * Input: complex int16 baseband at 32 kHz, same convention as dmr_rx / p25_rx (dial frequency
+ * at 0 Hz). D-STAR DV is GMSK at 4800 baud (one bit per symbol — no dibit slicing like
+ * DMR/NXDN's 4FSK).
  *
  * Frame layout: header (328 bits raw, rate-1/2 convolutional + interleave + scramble -> 660
  * bits) once at the start of a transmission, then repeating every 20 ms: 72 bits of AMBE voice
  * + 24 bits of slow data (which carries the 24-bit DATA_SYNC pattern every 21st frame instead
- * of user data, for mid-stream resync). Vocoder: AMBE at 3600x2400 (2400 bps voice + 1200 bps
- * FEC) — mbelib already has it (mbe_processAmbe3600x2400Framef, shared with DMR's AMBE+2 via
- * dmr_voice_frame_dstar()).
+ * of user data, for mid-stream resync — see the limitation above). Vocoder: AMBE at 3600x2400
+ * (2400 bps voice + 1200 bps FEC) — mbelib already has it (mbe_processAmbe3600x2400Framef,
+ * shared with DMR's AMBE+2 via dmr_voice_frame_dstar()).
  *
  * Format references: the ICOM/JARL D-STAR air-interface spec is not freely published; the sync
  * words, header FEC (scrambler + interleaver + K=3 Viterbi) and CRC-CCITT tables here are
@@ -66,8 +80,8 @@ typedef struct {
 } dstar_stats_t;
 
 /* fs_hz: input rate, 32000 (SONDE_IQ_FS_OUT). Returns NULL if out of memory. The callback runs
- * inside dstar_rx_process(). NOTE: process() is currently a stub (see the file comment above) —
- * the decoder does not yet find sync in real baseband. */
+ * inside dstar_rx_process(). See the file comment above for what's tested and the known
+ * frame-alignment-drift limitation on long transmissions. */
 dstar_rx_t *dstar_rx_create(float fs_hz, dstar_cb_t cb, void *user);
 void   dstar_rx_destroy(dstar_rx_t *rx);
 void   dstar_rx_reset(dstar_rx_t *rx);

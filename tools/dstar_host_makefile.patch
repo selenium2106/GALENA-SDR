@@ -5,7 +5,7 @@
  	$(CC) $(CFLAGS) -I../ui $^ -o $@
 
 +test_dstar: test_dstar.c ../decoders/dstar_rx.c
-+	$(CC) $(CFLAGS) -I../decoders $^ -o $@
++	$(CC) $(CFLAGS) -I../decoders $^ -lm -o $@
 +
 +test_nxdn: test_nxdn.c ../decoders/nxdn_rx.c
 +	$(CC) $(CFLAGS) -I../decoders $^ -o $@
