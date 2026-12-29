@@ -1971,6 +1971,7 @@ int main(void)
                 if (s_dmr) dmr_rx_process(s_dmr, (const int16_t *)sb, k);
                 if (s_p25) p25_rx_process(s_p25, (const int16_t *)sb, k);
                 if (s_ais[0]) ais_rx_process(s_ais[0], (const int16_t *)sb, k);
+                if (usb_iqrec_active()) usb_iq_push(sb, (unsigned)k);   /* console `iq on`: exactly what the decoders above just saw */
             }
             if (s_siq2_ring && s_ais[1])                 /* AIS channel B */
                 for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq2, sb, 512)) > 0; ++lim)

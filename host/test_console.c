@@ -41,6 +41,15 @@ int main(void)
     out[n] = 0;
     CHECK(!strcmp(out, "hello\r\n") && cring_used(&r) == 0, "wrap: '%s'", out);
 
+    /* cring_put_raw: binary data verbatim, 0x0a included -- no CRLF translation (the I/Q recorder) */
+    {
+        cring_t r2; char buf2[16]; cring_init(&r2, buf2, sizeof buf2);
+        uint8_t iq[6] = { 0x34, 0x12, 0x0a, 0x00, 0xff, 0xfe };      /* I=0x1234, Q=0x000a(!), then 0xfeff */
+        uint32_t stored = cring_put_raw(&r2, iq, sizeof iq);
+        uint8_t got[16]; uint32_t n2 = cring_get(&r2, (char *)got, sizeof got);
+        CHECK(stored == 6 && n2 == 6 && memcmp(got, iq, 6) == 0, "put_raw: no CRLF translation of 0x0a");
+    }
+
     /* commands: case, CR LF / CR / LF endings, backspace, overflow */
     cline_t c; cline_init(&c);
     CHECK(feed(&c, "dfu\r\n") == CMD_DFU, "dfu CRLF");
@@ -101,6 +110,10 @@ int main(void)
     CHECK(feed(&c, "out hp\r") == CMD_OUT && c.arg == 0, "out hp");
     CHECK(feed(&c, "out loud\r") == CMD_BADARG, "out bad");
     CHECK(feed(&c, "preamp on\r") == CMD_PREAMP && c.arg == 1, "preamp on");
+    CHECK(feed(&c, "iq on\r") == CMD_IQREC && c.arg == 1, "iq on");
+    CHECK(feed(&c, "iq off\r") == CMD_IQREC && c.arg == 0, "iq off");
+    CHECK(feed(&c, "iq 1\r") == CMD_IQREC && c.arg == 1, "iq 1");
+    CHECK(feed(&c, "iq 2\r") == CMD_BADARG, "iq out of range");
     CHECK(feed(&c, "mode USB\r") == CMD_MODE && c.arg == 1, "mode usb");
     CHECK(feed(&c, "mode fm\r") == CMD_BADARG, "mode bad");
     CHECK(feed(&c, "utc 86399999\r") == CMD_UTC && c.arg == 86399999, "utc max");

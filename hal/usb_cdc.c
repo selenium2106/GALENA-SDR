@@ -27,6 +27,11 @@
 
 static char    s_logbuf[8192];
 static cring_t s_log = { s_logbuf, sizeof s_logbuf, 0, 0, 0 };
+/* I/Q recorder (console `iq on`): raw bytes, no CRLF translation. 16384 bytes = 4096 complex
+ * samples = 128 ms at the 32 kHz decoder feed — enough slack for one USB pump tick's jitter. */
+static char    s_iqbuf[16384];
+static cring_t s_iq = { s_iqbuf, sizeof s_iqbuf, 0, 0, 0 };
+static volatile bool s_iqrec;
 static cline_t s_cmd;
 static bool    s_ready;
 static volatile uint32_t s_dfu_at;
@@ -96,6 +101,18 @@ void usb_log_write(const char *s, unsigned n)
     __set_PRIMASK(pm);
 }
 
+bool usb_iqrec_active(void) { return s_iqrec; }
+
+/* iq: int16 re, int16 im pairs (sonde_iq_sample_t), as the digital decoders receive them.
+ * Called from the main loop (not an ISR), same context as the decoders' own *_rx_process(),
+ * so no locking against them is needed; cring_put_raw() is the only other writer's concern
+ * and it runs in the USB pump IRQ, which is SPSC-safe against this producer. */
+void usb_iq_push(const void *iq, unsigned n_samples)
+{
+    if (!s_iqrec) return;
+    cring_put_raw(&s_iq, iq, n_samples * 4u);
+}
+
 static void reply(const char *s)                       /* from the pump only */
 {
     usb_log_write(s, (unsigned)strlen(s));
@@ -150,6 +167,10 @@ static void do_command(cmd_t c)
         break;
     case CMD_UNKNOWN: reply("unknown command, type help\n"); break;
     case CMD_BADARG:  reply("missing or out-of-range value, type help\n"); break;
+    case CMD_IQREC:
+        if (s_cmd.arg) { reply("iq rec: binary I/Q from here, 16-bit I, 16-bit Q, little-endian, 32 kHz\n"); s_iqrec = true; }
+        else { s_iqrec = false; reply("iq rec stopped\n"); }
+        break;
     case CMD_GAIN: case CMD_ATT: case CMD_LNA: case CMD_MIXER: case CMD_TUNE:
     case CMD_TONE: case CMD_SPK: case CMD_CODEC: case CMD_OUT: case CMD_PREAMP: case CMD_MODE: case CMD_UTC: case CMD_PRESEL:
     case CMD_STATUS: case CMD_SAVE: case CMD_FRAM: case CMD_FRAMSCAN: case CMD_DEC: case CMD_MYCALL: case CMD_QTH: case CMD_MEM: case CMD_LRPT_SIM: case CMD_NRBENCH:
@@ -189,6 +210,15 @@ void PUMP_IRQHandler(void)
     }
 
     uint32_t room = tud_cdc_write_available();
+    if (s_iqrec) {                       /* binary only while recording: no text to desync the stream */
+        while (room) {
+            uint32_t n = cring_get(&s_iq, tmp, room < sizeof tmp ? room : sizeof tmp);
+            if (!n) break;
+            room -= tud_cdc_write(tmp, n);
+        }
+        tud_cdc_write_flush();
+        return;
+    }
     while (room) {
         uint32_t n = cring_get(&s_log, tmp, room < sizeof tmp ? room : sizeof tmp);
         if (!n) break;

@@ -27,6 +27,7 @@
   <button id="copiar" class="sec">Copiar todo</button>
   <button id="limpiar" class="sec">Limpiar</button>
   <button id="hora" class="sec" disabled title="Pone la hora UTC del ordenador en la radio">Sincronizar hora</button>
+  <button id="iq" class="sec" disabled title="Graba la I/Q de 32 kHz que ven los decodificadores digitales (DMR, P25...); necesita ese decodificador activo (dec dmr / dec p25 / etc.)">Grabar I/Q</button>
   <span id="estado">Desconectado</span>
 </header>
 <div id="aviso">Este navegador no permite el puerto serie. Abre esta página con Google Chrome o Microsoft Edge en un ordenador (no funciona en el móvil ni en Firefox).</div>
@@ -34,6 +35,7 @@
 2. Pulsa "Conectar" y elige el dispositivo (Malahit / GALENA) en la ventana que aparece.
 3. Para ver el arranque completo: con la consola conectada, apaga la radio y vuelve a encenderla. La página espera hasta 60 s a que reaparezca y se reconecta sola, y muestra el arranque desde el principio.
 4. Cuando termine, pulsa "Guardar log" y envía el archivo .txt.
+5. Para grabar la I/Q que ve un decodificador digital (DMR, P25...): selecciónalo primero (comando "dec dmr" o "dec p25"), sintoniza la señal, y pulsa "Grabar I/Q". Al detener, descarga un .wav (I/Q de 32 kHz, formato SDR#) con exactamente lo que recibió el decodificador.
 </pre>
 <form id="envio"><input id="cmd" placeholder="Comando (por ejemplo: status) y Enter" autocomplete="off" disabled><button id="enviar" disabled>Enviar</button></form>
 <script>
@@ -43,6 +45,7 @@ const ESPERA_MS=60000;
 let port=null, reader=null, writer=null, texto="";
 let quiere=false;          // el usuario quiere estar conectado (reconecta solo tras un reinicio)
 let sesionId=0;
+let grabando=false, iqChunks=[], iqBytes=0;    // grabador de I/Q (consola en binario mientras dura)
 
 if(!("serial" in navigator)){ $("aviso").style.display="block"; $("conectar").disabled=true; }
 
@@ -54,7 +57,8 @@ function agregar(s){
 }
 function ui(on,msg){
   $("conectar").textContent=(on||quiere)?"Desconectar":"Conectar";
-  $("cmd").disabled=!on; $("enviar").disabled=!on; $("hora").disabled=!on;
+  $("cmd").disabled=!on; $("enviar").disabled=!on; $("hora").disabled=!on; $("iq").disabled=!on;
+  if(!on){ grabando=false; $("iq").textContent="Grabar I/Q"; }
   estado.textContent=msg||(on?"Conectado":"Desconectado");
 }
 const dormir=ms=>new Promise(r=>setTimeout(r,ms));
@@ -74,7 +78,13 @@ async function leer(){
         for(;;){
           const {value,done}=await reader.read();
           if(done) break;
-          if(value) agregar(dec.decode(value,{stream:true}).replace(/\r(?!\n)/g,"\n"));
+          if(!value) continue;
+          if(grabando){
+            iqChunks.push(value); iqBytes+=value.length;
+            estado.textContent="Grabando I/Q... "+(iqBytes/128000).toFixed(1)+" s ("+(iqBytes/1024).toFixed(0)+" KB)";
+          } else {
+            agregar(dec.decode(value,{stream:true}).replace(/\r(?!\n)/g,"\n"));
+          }
         }
       }finally{ reader.releaseLock(); reader=null; }
       break;
@@ -146,6 +156,44 @@ $("hora").onclick=async()=>{
   const ms=Date.now()%86400000;      // la radio espera los milisegundos UTC desde la medianoche (0..86399999), no la fecha completa
   await writer.write(new TextEncoder().encode("utc "+ms+"\r\n"));
   agregar("> utc "+ms+"  (hora UTC del ordenador)\n");
+};
+// Encabezado WAV mínimo: estéreo 16 bits, I en el canal izquierdo, Q en el derecho (el mismo
+// formato que abre SDR# como grabación I/Q). sampleRate=32000: la I/Q de los decodificadores
+// digitales (comando `iq` de la consola), no la de 160 kHz de `usbaudio`.
+function wavHeader(dataLen,sampleRate){
+  const b=new ArrayBuffer(44), v=new DataView(b), s=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
+  s(0,"RIFF"); v.setUint32(4,36+dataLen,true); s(8,"WAVE"); s(12,"fmt ");
+  v.setUint32(16,16,true); v.setUint16(20,1,true);                 // PCM
+  v.setUint16(22,2,true); v.setUint32(24,sampleRate,true);          // 2 canales
+  v.setUint32(28,sampleRate*4,true); v.setUint16(32,4,true); v.setUint16(34,16,true);
+  s(36,"data"); v.setUint32(40,dataLen,true);
+  return new Uint8Array(b);
+}
+$("iq").onclick=async()=>{
+  if(!writer) return;
+  if(!grabando){
+    iqChunks=[]; iqBytes=0; grabando=true;
+    $("iq").textContent="Detener grabación";
+    await writer.write(new TextEncoder().encode("iq on\r\n"));
+    agregar("> iq on  (grabando I/Q binario de 32 kHz; la consola queda en pausa hasta detener)\n");
+  } else {
+    await writer.write(new TextEncoder().encode("iq off\r\n"));
+    await dormir(200);                  // deja salir lo que ya iba de camino antes de volver a leer texto
+    grabando=false;
+    $("iq").textContent="Grabar I/Q";
+    estado.textContent="Conectado";
+    agregar("--- grabación I/Q detenida: "+(iqBytes/1024).toFixed(0)+" KB ---\n");
+    if(iqBytes>0){
+      const datos=new Uint8Array(iqBytes); let o=0;
+      for(const c of iqChunks){ datos.set(c,o); o+=c.length; }
+      const d=new Date(), p=n=>String(n).padStart(2,"0");
+      const nombre="galena-iq-"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+".wav";
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(new Blob([wavHeader(datos.length,32000),datos],{type:"audio/wav"}));
+      a.download=nombre; a.click(); URL.revokeObjectURL(a.href);
+    }
+    iqChunks=[];
+  }
 };
 $("limpiar").onclick=()=>{ texto=""; log.textContent=""; };
 $("copiar").onclick=async()=>{ try{ await navigator.clipboard.writeText(texto); estado.textContent="Copiado"; }catch(e){ estado.textContent="No se pudo copiar"; } };
