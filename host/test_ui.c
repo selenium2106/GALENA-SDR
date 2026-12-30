@@ -263,7 +263,7 @@ int main(void)
     tapxy(8 + 4 * 94 + 40, 70 + 22 + 25);                 /* PREAMP tile (index 4) toggles */
     CHECK(S.preamp == 1, "PREAMP toggled");
     tapxy(8 + 0 * 94 + 40, 70 + 22 + 56 + 25);           /* ATT (index 5) select, then ENC_VOL */
-    { S.freq_hz = 7100000; S.step_i = 6; uint32_t f0 = S.freq_hz;
+    { S.freq_hz = 7100000; S.step_i = 9; uint32_t f0 = S.freq_hz;    /* index 9: 100 kHz (table grew with 3.125/6.25/12.5 kHz) */
       ui_encoders(-40, 0); CHECK(S.freq_hz == f0 - 5u * 100000u, "burst of -40 detents limited to 5 steps (%lu)", (unsigned long)S.freq_hz);
       S.freq_hz = 7100000; S.step_i = 2; ui_encoders(-40, 0);
       CHECK(S.freq_hz == 7100000u - 50000u, "fine-step burst limited to 5 accelerated detents (%lu)", (unsigned long)S.freq_hz); S.freq_hz = 7100000; S.step_i = 2; }
@@ -281,6 +281,26 @@ int main(void)
         CHECK(ui_world_count() == n0 + 4, "world: 4 objects, repeats and bad input ignored (%d -> %d)", n0, ui_world_count());
     }
     tapxy(40, 290); CHECK(!ui_in_menu(), "HARD closes");
+    {   /* digital-mode channel-spacing steps (3.125/6.25/12.5 kHz): present in the table, tunable,
+         * and the on-screen chip must render distinctly for each (not truncated to "3kHz"/"6kHz"/"12kHz"
+         * by naive integer-kHz formatting). Info bar is CONT_Y..CONT_Y+INFO_H = y 70..88 in ui.c. */
+        extern const uint32_t ui_steps[10];
+        uint8_t step0 = S.step_i; uint32_t f0 = S.freq_hz;
+        CHECK(ui_steps[3] == 3125 && ui_steps[5] == 6250 && ui_steps[8] == 12500, "3.125/6.25/12.5 kHz in the step table");
+        S.step_i = 3; S.freq_hz = 7100000; ui_full_redraw(); ui_draw(); ppm("step_3125");
+        unsigned chip_3125 = rect_sum(0, 70, 480, 18);
+        S.step_i = 5; S.freq_hz = 7100000; ui_full_redraw(); ui_draw(); ppm("step_6250");
+        unsigned chip_6250 = rect_sum(0, 70, 480, 18);
+        S.step_i = 8; S.freq_hz = 7100000; ui_full_redraw(); ui_draw(); ppm("step_12500");
+        unsigned chip_12500 = rect_sum(0, 70, 480, 18);
+        CHECK(chip_3125 != chip_6250 && chip_6250 != chip_12500 && chip_3125 != chip_12500,
+              "3.125/6.25/12.5 kHz step chips render distinctly (not collapsed by integer-kHz truncation)");
+        /* cycling the step knob (home screen, short press) visits all 10 entries and wraps */
+        S.step_i = 9; ui_knob_button(1, UIB_SHORT); CHECK(S.step_i == 0, "step cycle wraps 9 -> 0");
+        for (int i = 0; i < 9; ++i) ui_knob_button(1, UIB_SHORT);
+        CHECK(S.step_i == 9, "step cycle visits all 10 entries and returns to 9");
+        S.step_i = step0; S.freq_hz = f0; ui_full_redraw(); ui_draw();
+    }
     {   /* satellites window: TOOLS tile 4; tap a row -> track */
         static ui_sat_t q[UI_NSAT];
         memset(q, 0, sizeof q);

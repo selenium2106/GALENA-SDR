@@ -128,7 +128,7 @@ void ui_sstv_attach(const uint16_t *img);
 void ui_sstv_rows(int r0, int r1);                      /* rows [r0, r1) changed */
 void ui_sstv_text(int line, const char *t);            /* text panel line 0..8 (0 = title) */
 /* step table shared with the application */
-extern const uint32_t ui_steps[7];
+extern const uint32_t ui_steps[10];
 const char *ui_mode_name(int dm);
 /* modified Julian day (RDS clock time) -> calendar date; exported for the host tests */
 void ui_mjd_to_date(int32_t mjd, int *year, int *month, int *day);
