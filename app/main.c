@@ -130,7 +130,17 @@ static uint32_t s_real_lo;
 static int s_backoff_db;
 static volatile uint32_t s_clip_count;
 static volatile float s_pk250;
-static int eff_gain(void) { int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g; }
+/* ATT (ours, not stock): stock's "ATT" writes the optional HF board's external PE4312
+ * attenuator over the 74HC595 bus. On a board without that daughterboard (confirmed: a
+ * single-PCB Malahit DSP1 clone) those writes land on nothing, so ATT has no effect even
+ * though the protocol driving it is correct (see fe_set_attenuator_db()/fe_sr_write()).
+ * Here ATT also backs off the tuner's own IF gain by the same dB amount, so it has a real
+ * effect regardless of whether the external attenuator is present. fe_set_attenuator_db()
+ * is still called too (see apply_settings()), so a radio that does have the HF board keeps
+ * driving its real attenuator chip as well -- on that hardware ATT will attenuate twice
+ * (external chip + this IF back-off) until the firmware can tell the board apart at
+ * runtime. No GALENA hardware with the HF board has been available to test that case. */
+static int eff_gain(void) { int g = (int)s_set.rf_gain - s_backoff_db - s_set.att_db; return g < 0 ? 0 : g; }
 static char s_boot_fram[120], s_boot_clock[80];
 /* RDS clock time (group 4A): the broadcaster's UTC at the start of a minute, and when we saw it */
 static int64_t  s_ct_utc_ms;
@@ -1316,7 +1326,7 @@ static void apply_settings(void)
     if (s_hw_valid && CH(noise_preset) && s_set.noise_preset) apply_noise_preset(s_set.noise_preset);
     settings_sanitize(&s_set);
     if (s_hw_valid && CH(decoder)) decoder_preset(s_set.decoder);
-    bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(fcorr_hz) || CH(if_shift_on) || CH(if_shift_khz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
+    bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(att_db) || CH(fcorr_hz) || CH(if_shift_on) || CH(if_shift_khz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
     if (CH(mode) || CH(bw_lo) || CH(bw_hi)) {
         set_demod(s_set.mode, s_set.bw_lo[s_set.mode], s_set.bw_hi[s_set.mode]);
         if (s_hw_valid && CH(mode)) rtt_printf("mode %s\n", ui_mode_name(s_set.mode));
@@ -1362,7 +1372,7 @@ static void apply_settings(void)
     }
     if (CH(nr_on) || CH(nr_thresh) || CH(nr_model) || CH(nr_mix) || CH(anf_mode) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(man_gain) || CH(eq_type) || CH(sql_on) ||
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
-        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp) || CH(voice_comp))
+        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(att_db) || CH(preamp) || CH(voice_comp))
         apply_audio();
     else if (CH(freq_hz) && s_set.lna_gr && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))
         apply_audio();                                /* squelch threshold follows the S-meter band */
