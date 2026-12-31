@@ -18,6 +18,18 @@
 #define DROP_MARGIN 400u
 #define P25_DROP_MARGIN 3200u
 #define GAIN 0.7f                  /* output level: speech peaks stay below full scale (the host test measures it) */
+/* Vocoder AGC: different talkers/repeaters feed mbelib very different encoded levels (mic gain,
+ * repeater audio chain), so the synthesized speech amplitude swings a lot call to call -- without
+ * this, one call is near-silent and the next is uncomfortably loud, since this path skips the
+ * normal audio_proc AGC entirely (see on_dmr_voice/push to aout in main.c). This tracks the block
+ * peak and normalizes it toward AGC_TARGET: fast attack (clamp a sudden loud talker within ~1-2
+ * blocks = 20-40 ms) and slow release (so a pause before the next word doesn't pump the gain up
+ * audibly). The existing soft limiter below still catches any residual peak. */
+#define AGC_TARGET   0.5f          /* in the same x units as the soft limiter's 0.7 knee: headroom under it */
+#define AGC_ATTACK   0.5f          /* fraction of the way to the new (lower) gain per 20 ms block */
+#define AGC_RELEASE  0.02f         /* fraction of the way to the new (higher) gain per 20 ms block */
+#define AGC_GAIN_MIN 0.4f
+#define AGC_GAIN_MAX 3.0f
 
 struct dmr_voice {
     mbe_parms cur, prev, prev_enh;
@@ -30,6 +42,7 @@ struct dmr_voice {
     int playing;                   /* ISR side: prefill reached */
     int primed;                    /* a call is in progress: refill with less after an underrun */
     float last;                    /* last 8 kHz sample (for the 2x interpolation) */
+    float agc_gain;                 /* vocoder AGC: current multiplier, reset to neutral at the start of each call */
     uint32_t frames, errs, concealed, gaps;   /* gaps: runs of lost frames that were followed by good voice (the audible ones) */
     int lost;                      /* lost frames in a row */
     volatile uint32_t dry, drops;  /* ring ran dry during a call (audible hole) / frames dropped because the ring was full */
@@ -42,6 +55,7 @@ static void vreset(dmr_voice_t *v)
 {
     mbe_initMbeParms(&v->cur, &v->prev, &v->prev_enh);
     v->last = 0;
+    v->agc_gain = 1.0f;             /* neutral: the fast attack corrects within a couple of blocks anyway */
 }
 
 dmr_voice_t *dmr_voice_create(void)
@@ -76,8 +90,22 @@ static void push_pcm(dmr_voice_t *v, const float *pcm)
     uint32_t w = v->w;
     const uint32_t margin = v->p25 ? P25_DROP_MARGIN : DROP_MARGIN;
     if (w - v->r > RING - margin) { v->drops++; return; }                  /* the consumer is far behind: drop the frame, do not wrap */
+    /* AGC: one gain update per 160-sample (20 ms) block, from this block's peak -- cheap and
+     * enough to track talker-to-talker level changes without pumping within a single word. */
+    float blk_peak = 0.0f;
     for (int i = 0; i < 160; ++i) {
-        float x = pcm[i] * (GAIN / 32768.0f * 7.0f);
+        float ax = fabsf(pcm[i] * (GAIN / 32768.0f * 7.0f));
+        if (ax > blk_peak) blk_peak = ax;
+    }
+    if (blk_peak > 1e-4f) {
+        float desired = AGC_TARGET / blk_peak;
+        if (desired < AGC_GAIN_MIN) desired = AGC_GAIN_MIN;
+        else if (desired > AGC_GAIN_MAX) desired = AGC_GAIN_MAX;
+        float k = desired < v->agc_gain ? AGC_ATTACK : AGC_RELEASE;
+        v->agc_gain += (desired - v->agc_gain) * k;
+    }
+    for (int i = 0; i < 160; ++i) {
+        float x = pcm[i] * (GAIN / 32768.0f * 7.0f) * v->agc_gain;
         { const float ax = fabsf(x); if (ax > 0.7f) x = copysignf(0.7f + 0.3f * tanhf((ax - 0.7f) * (1.0f / 0.3f)), x); }   /* soft limiter: no hard clipping */
         v->ring[w++ & (RING - 1u)] = (int16_t)(16383.0f * (v->last + x));      /* 0.5 * (last + x) * 32767 */
         v->ring[w++ & (RING - 1u)] = (int16_t)(32767.0f * x);
