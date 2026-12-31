@@ -16,6 +16,11 @@ direcciones ni puertos: la dirección de la flash (`0x08000000`) y el dispositiv
 Otros botones: **Respaldar la radio**, **Instalar un archivo...** (un `.bin` que ya tengas) y **Restaurar el respaldo**.
 Los respaldos se guardan en la carpeta `GalenaSDR_backups` de tu usuario.
 
+Mientras lee o graba la flash aparece una barra de progreso con el porcentaje — la misma que ya se ve al usar
+`dfu-util` directamente en Linux, pero que antes quedaba oculta aquí porque la herramienta esperaba a que
+`dfu-util` terminara del todo antes de mostrar nada. Por consola (`backup`, `update`, `flash`, `restore`) también
+se imprime en vivo, en la misma línea, igual que al llamar a `dfu-util` directamente.
+
 ### Controlador USB (solo la primera vez en Windows)
 
 Si el programa dice "falta el controlador USB":

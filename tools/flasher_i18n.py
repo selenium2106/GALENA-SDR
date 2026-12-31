@@ -43,7 +43,7 @@ LANGS = {
  "no_wdi": "No encuentro wdi-simple.exe. Alternativa manual: abre Zadig, elige 'STM32 BOOTLOADER' (con la radio en DFU) y pulsa 'Install WinUSB driver'.",
  "installing_driver": "Instalando el controlador WinUSB (Windows pedirá permiso de administrador)...", "driver_launch_fail": "No se pudo lanzar el instalador del controlador (¿permiso denegado?).",
  "driver_ok": "Controlador instalado: la radio ya se puede grabar.", "driver_unconfirmed": "No pude confirmar el controlador. Si no funciona, usa Zadig (ver FLASHER.md).",
- "cli_radio_state": "estado de la radio:", "cli_backups": "respaldos verificados:", "cli_none": "ninguno",
+ "cli_radio_state": "estado de la radio:", "cli_backups": "respaldos verificados:", "cli_none": "ninguno", "cli_progress": "Progreso",
  "cli_confirm": "Esto reemplaza el firmware de la radio. Escribe sí: ", "yes_words": "si sí yes",
 },
 "en": {
@@ -80,7 +80,7 @@ LANGS = {
  "no_wdi": "I cannot find wdi-simple.exe. Manual alternative: open Zadig, choose 'STM32 BOOTLOADER' (with the radio in DFU) and press 'Install WinUSB driver'.",
  "installing_driver": "Installing the WinUSB driver (Windows will ask for administrator permission)...", "driver_launch_fail": "Could not start the driver installer (permission denied?).",
  "driver_ok": "Driver installed: the radio can now be written.", "driver_unconfirmed": "I could not confirm the driver. If it does not work, use Zadig (see FLASHER.md).",
- "cli_radio_state": "radio state:", "cli_backups": "verified backups:", "cli_none": "none",
+ "cli_radio_state": "radio state:", "cli_backups": "verified backups:", "cli_none": "none", "cli_progress": "Progress",
  "cli_confirm": "This replaces the radio's firmware. Type yes: ", "yes_words": "yes y si sí",
 },
 "pt": {
@@ -117,7 +117,7 @@ LANGS = {
  "no_wdi": "Não encontro o wdi-simple.exe. Alternativa manual: abra o Zadig, escolha 'STM32 BOOTLOADER' (com o rádio em DFU) e clique em 'Install WinUSB driver'.",
  "installing_driver": "Instalando o driver WinUSB (o Windows pedirá permissão de administrador)...", "driver_launch_fail": "Não foi possível iniciar o instalador do driver (permissão negada?).",
  "driver_ok": "Driver instalado: o rádio já pode ser gravado.", "driver_unconfirmed": "Não consegui confirmar o driver. Se não funcionar, use o Zadig (veja FLASHER.md).",
- "cli_radio_state": "estado do rádio:", "cli_backups": "backups verificados:", "cli_none": "nenhum",
+ "cli_radio_state": "estado do rádio:", "cli_backups": "backups verificados:", "cli_none": "nenhum", "cli_progress": "Progresso",
  "cli_confirm": "Isto substitui o firmware do rádio. Digite sim: ", "yes_words": "sim s yes si sí",
 },
 "fr": {
@@ -154,7 +154,7 @@ LANGS = {
  "no_wdi": "Je ne trouve pas wdi-simple.exe. Solution manuelle : ouvrez Zadig, choisissez « STM32 BOOTLOADER » (radio en DFU) et cliquez sur « Install WinUSB driver ».",
  "installing_driver": "Installation du pilote WinUSB (Windows demandera les droits d'administrateur)...", "driver_launch_fail": "Impossible de lancer l'installeur du pilote (permission refusée ?).",
  "driver_ok": "Pilote installé : la radio peut maintenant être programmée.", "driver_unconfirmed": "Je n'ai pas pu confirmer le pilote. Sinon, utilisez Zadig (voir FLASHER.md).",
- "cli_radio_state": "état de la radio :", "cli_backups": "sauvegardes vérifiées :", "cli_none": "aucune",
+ "cli_radio_state": "état de la radio :", "cli_backups": "sauvegardes vérifiées :", "cli_none": "aucune", "cli_progress": "Progression",
  "cli_confirm": "Ceci remplace le firmware de la radio. Tapez oui : ", "yes_words": "oui o yes y",
 },
 "de": {
@@ -191,7 +191,7 @@ LANGS = {
  "no_wdi": "wdi-simple.exe nicht gefunden. Manuell: Zadig öffnen, „STM32 BOOTLOADER“ wählen (Gerät im DFU-Modus) und „Install WinUSB driver“ klicken.",
  "installing_driver": "Installiere den WinUSB-Treiber (Windows fragt nach Administratorrechten)...", "driver_launch_fail": "Treiber-Installer konnte nicht gestartet werden (Zugriff verweigert?).",
  "driver_ok": "Treiber installiert: das Gerät kann jetzt beschrieben werden.", "driver_unconfirmed": "Treiber nicht bestätigt. Falls es nicht klappt, Zadig verwenden (siehe FLASHER.md).",
- "cli_radio_state": "Gerätestatus:", "cli_backups": "geprüfte Sicherungen:", "cli_none": "keine",
+ "cli_radio_state": "Gerätestatus:", "cli_backups": "geprüfte Sicherungen:", "cli_none": "keine", "cli_progress": "Fortschritt",
  "cli_confirm": "Das ersetzt die Firmware des Geräts. Tippe ja: ", "yes_words": "ja j yes y",
 },
 "it": {
@@ -228,7 +228,7 @@ LANGS = {
  "no_wdi": "Non trovo wdi-simple.exe. Alternativa manuale: apri Zadig, scegli «STM32 BOOTLOADER» (radio in DFU) e premi «Install WinUSB driver».",
  "installing_driver": "Installazione del driver WinUSB (Windows chiederà i permessi di amministratore)...", "driver_launch_fail": "Impossibile avviare l'installer del driver (permesso negato?).",
  "driver_ok": "Driver installato: ora la radio può essere programmata.", "driver_unconfirmed": "Non sono riuscito a confermare il driver. Se non funziona, usa Zadig (vedi FLASHER.md).",
- "cli_radio_state": "stato della radio:", "cli_backups": "backup verificati:", "cli_none": "nessuno",
+ "cli_radio_state": "stato della radio:", "cli_backups": "backup verificati:", "cli_none": "nessuno", "cli_progress": "Avanzamento",
  "cli_confirm": "Questo sostituisce il firmware della radio. Scrivi sì: ", "yes_words": "si sì yes y s",
 },
 "ru": {
@@ -265,7 +265,7 @@ LANGS = {
  "no_wdi": "Не нахожу wdi-simple.exe. Вручную: откройте Zadig, выберите «STM32 BOOTLOADER» (радио в DFU) и нажмите «Install WinUSB driver».",
  "installing_driver": "Установка драйвера WinUSB (Windows запросит права администратора)...", "driver_launch_fail": "Не удалось запустить установщик драйвера (отказано в доступе?).",
  "driver_ok": "Драйвер установлен: радио можно прошивать.", "driver_unconfirmed": "Не удалось подтвердить драйвер. Если не работает, используйте Zadig (см. FLASHER.md).",
- "cli_radio_state": "состояние радио:", "cli_backups": "проверенные копии:", "cli_none": "нет",
+ "cli_radio_state": "состояние радио:", "cli_backups": "проверенные копии:", "cli_none": "нет", "cli_progress": "Прогресс",
  "cli_confirm": "Это заменит прошивку радио. Введите да: ", "yes_words": "да д yes y",
 },
 }
