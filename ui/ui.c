@@ -8,6 +8,7 @@
 #include <string.h>
 #include "world_map.h"
 #include "flags.h"
+#include "touch_cal.h"
 #include "rtty_view.h"
 #include "band_plan.h"
 #include "propagation.h"
@@ -325,6 +326,7 @@ typedef struct {
 #define ACT_EASY   1007              /* TOOLS / EASY MORE: switch EASY mode on or off */
 #define ACT_ESTEP  2000              /* EASY TUNE: ACT_ESTEP + k = tune by ESTEP_HZ[k] */
 #define ACT_SETUP  1006              /* TOOLS menu: run the setup wizard again */
+#define ACT_TOUCHCAL 1012            /* HARD/TOOLS menu: run the touch calibration wizard */
 #define ACT_TOOLS  1005              /* MODE menu: opens TOOLS */
 #define ACT_SAT    1004              /* HARD menu: opens the satellites window */
 #define ACT_LOG    1003              /* HARD menu: opens the listening log */
@@ -415,6 +417,7 @@ static const tile_t T_SISTEMA[] = {
     { "EMI bus",     T_TOGGLE, 1, F(lcd_slow), 0, 1, 1, ONOFF, NULL, 0 },     /* ON: display bus at half speed (30 MHz): less noise, slightly slower redraw */
     { "EMI reduce",  T_ENUM,   1, F(emi_mode), 0, 2, 1, EMIN, NULL, 0 },     /* redraw the screen less often while idle: less display noise in the signal */
     { "Touch filter", T_ENUM,  1, F(touch_filter), 0, 3, 1, TFN, NULL, 0 },        /* ignores ghost touches: the contact must last 40/60/80 ms */
+    { "Touch calib.", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_TOUCHCAL },        /* some panels are glued off-centre against the LCD: a 2-point wizard */
     { "Power hold", T_ENUM,   1, F(power_hold), 0, 1, 1, PHN, NULL, 0 },          /* hold the power button: switch off (stock) or SLEEP (wakes at once) */
     { "Freq color", T_TOGGLE, 1, F(freq_prop), 0, 1, 1, ONOFF, NULL, 0 },         /* the frequency takes the propagation colour of its band */
     { "Enc filter", T_ENUM, 1, F(enc_filter), 0, 2, 1, EMIN, NULL, 0 },        /* worn encoders: recovers a lost edge, drops contact chatter */
@@ -2240,6 +2243,105 @@ void ui_setup_start(void)
 }
 bool ui_setup_active(void) { return s_su >= 0; }
 
+/* ---------------------------------------------------------------- touch calibration wizard
+ * Some Malahit clones have the capacitive panel glued slightly off against the LCD (seen on a
+ * board with no optional HF daughterboard): a tap lands on the wrong row/column even though the
+ * panel itself works fine. A 2-point calibration (tap a crosshair near the top-left, then one
+ * near the bottom-right) is enough to recover a per-axis scale + offset (drivers/touch_cal.h) --
+ * no rotation/skew term, since this is a flat panel glued straight, just not quite in register.
+ * Like the first-run setup wizard above, it owns the whole screen while running; main.c applies
+ * the saved calibration to every other touch, but feeds this wizard raw coordinates (see
+ * ui_touch_cal_active()), since those raw taps are exactly what it needs to calibrate against. */
+static int  s_tc = -1;                   /* -1 not running, 0/1 = waiting for target 1/2, 2 = result page */
+static int  s_tc_rx[2], s_tc_ry[2];       /* raw taps captured so far */
+static touch_cal_t s_tc_result;
+static bool s_tc_ok;
+#define TC_X0 56
+#define TC_Y0 92
+#define TC_X1 424
+#define TC_Y1 272
+/* a small "X" (same close convention as the QTH keyboard's) in the header strip, well clear
+ * of both targets -- even a badly misaligned panel's raw tap near a target should never land
+ * here and cancel by accident */
+#define TC_CANCEL_X 428
+#define TC_CANCEL_Y 4
+#define TC_CANCEL_W 44
+#define TC_CANCEL_H 26
+
+static void tc_cross(int cx, int cy, gfx_color_t c)
+{
+    gfx_fill(cx - 16, cy - 2, 32, 4, c);
+    gfx_fill(cx - 2, cy - 16, 4, 32, c);
+}
+
+static void draw_touch_cal(void)
+{
+    gfx_fill(0, 0, 480, 320, BG);
+    gfx_fill(0, 0, 480, 34, PANEL);
+    {   /* centred over the header strip left of the Cancelar button, not the full width, so
+         * the two never overlap regardless of text metrics */
+        const char *t = "CALIBRAR PANTALLA";
+        gfx_text(((TC_CANCEL_X - 4) - gfx_text_width(&font_med, t)) / 2, 6, &font_med, t, FG, PANEL);
+    }
+    gfx_fill(0, 33, 480, 1, GRID);
+    if (s_tc == 0 || s_tc == 1) {
+        const int cx = s_tc == 0 ? TC_X0 : TC_X1, cy = s_tc == 0 ? TC_Y0 : TC_Y1;
+        tc_cross(cx, cy, GREEN);
+        char b[48]; snprintf(b, sizeof b, "Toca el centro de la cruz (%d/2)", s_tc + 1);
+        su_centre(170, &font_small, b, FG);
+        su_centre(196, &font_small, "Toca exactamente donde esta la cruz", DIM);
+        su_button(TC_CANCEL_X, TC_CANCEL_Y, TC_CANCEL_W, TC_CANCEL_H, "X", false);
+    } else if (s_tc_ok) {
+        su_centre(120, &font_med, "Calibracion guardada", GREEN);
+        su_centre(150, &font_small, "La pantalla ya deberia responder bien.", FG);
+        su_button(190, 200, 100, 40, "LISTO", true);
+    } else {
+        su_centre(120, &font_med, "No se pudo calibrar", ORANGE);
+        su_centre(150, &font_small, "Los dos toques estuvieron muy cerca o salieron raros.", FG);
+        su_button(90, 210, 130, 40, "Reintentar", false);
+        su_button(260, 210, 130, 40, "Cancelar", false);
+    }
+}
+
+static void tc_finish(bool save)
+{
+    if (save) {
+        S->touch_cal_on = 1;
+        S->touch_cal_sx = s_tc_result.sx; S->touch_cal_ox = s_tc_result.ox;
+        S->touch_cal_sy = s_tc_result.sy; S->touch_cal_oy = s_tc_result.oy;
+    }
+    s_tc = -1;
+    s_view = home_view(); s_tile_page = 0; s_sel = -1; s_flt_focus = s_flt_pbt = false;
+    s_need_full = true; s_content_dirty = true;
+}
+
+static ui_action_t tap_touch_cal(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (s_tc == 0 || s_tc == 1) {
+        if (x >= TC_CANCEL_X && x < TC_CANCEL_X + TC_CANCEL_W && y >= TC_CANCEL_Y && y < TC_CANCEL_Y + TC_CANCEL_H) { tc_finish(false); return a; }
+        s_tc_rx[s_tc] = x; s_tc_ry[s_tc] = y;
+        if (s_tc == 0) { s_tc = 1; s_content_dirty = true; return a; }
+        s_tc_ok = touch_cal_compute(&s_tc_result, s_tc_rx[0], s_tc_ry[0], TC_X0, TC_Y0, s_tc_rx[1], s_tc_ry[1], TC_X1, TC_Y1);
+        s_tc = 2; s_content_dirty = true;
+        return a;
+    }
+    if (s_tc_ok) {
+        if (x >= 190 && x < 290 && y >= 200 && y < 240) tc_finish(true);                           /* LISTO */
+    } else {
+        if (x >= 90 && x < 220 && y >= 210 && y < 250) { s_tc = 0; s_content_dirty = true; }        /* Reintentar */
+        else if (x >= 260 && x < 390 && y >= 210 && y < 250) tc_finish(false);                      /* Cancelar */
+    }
+    return a;
+}
+
+void ui_touch_cal_start(void)
+{
+    s_view = home_view(); s_tile_page = 0; s_flt_focus = s_flt_pbt = false;
+    s_tc = 0; s_content_dirty = true;
+}
+bool ui_touch_cal_active(void) { return s_tc >= 0; }
+
 static ui_action_t tap_setup(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
@@ -2453,6 +2555,11 @@ void ui_draw(void)
 {
     if (s_splash) return;
     if (S->theme != s_theme_applied) theme_apply();
+    if (s_tc >= 0) {                                      /* the touch calibration wizard owns the whole screen */
+        if (s_need_full) { s_need_full = false; s_content_dirty = true; }
+        if (s_content_dirty) { s_content_dirty = false; draw_touch_cal(); }
+        return;
+    }
     if (s_su >= 0) {                                      /* the setup wizard owns the whole screen */
         if (s_need_full) { s_need_full = false; s_content_dirty = true; }
         if (s_content_dirty) { s_content_dirty = false; draw_setup(); }
@@ -2620,6 +2727,7 @@ static ui_action_t tap_menu(int x, int y)
             S->freq_hz = (uint32_t)(f < 50000 ? 50000 : f > 2000000000 ? 2000000000 : f);
         }
         else if (ti->act == ACT_SETUP) { ui_setup_start(); return a; }
+        else if (ti->act == ACT_TOUCHCAL) { ui_touch_cal_start(); return a; }
         else if (ti->act == UIA_LOG_ADD) { a.kind = UIA_LOG_ADD; a.arg = 0; }
         else if (ti->act == UIA_SCAN_TOGGLE) { a.kind = UIA_SCAN_TOGGLE; a.arg = 0; }
         else if (ti->act == ACT_WORLD) { go(V_WORLD); return a; }
@@ -2702,6 +2810,7 @@ static void tune_to_column(int x)
 static ui_action_t tap(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
+    if (s_tc >= 0) return tap_touch_cal(x, y);
     if (s_su >= 0) return tap_setup(x, y);
     if (s_view == V_SSTV) { s_view = V_MAIN; ui_full_redraw(); return a; }
     if (y >= BTN_Y) {                                    /* bottom buttons */
@@ -2779,7 +2888,7 @@ static ui_action_t tap(int x, int y)
 static ui_action_t long_press(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
-    if (s_su >= 0) return a;
+    if (s_su >= 0 || s_tc >= 0) return a;
     if (y >= BTN_Y && x < BTN_W && !S->easy_mode) { s_view = V_MAIN; go(V_CLOCK); return a; }       /* stock: long HARD -> CLOCK */
     if (s_view == V_BAND && s_band_page < NMEMPAGES && y >= CONT_Y && y < BTN_Y) {
         int i = hit_tile(x, y, 10);
@@ -2839,8 +2948,8 @@ ui_action_t ui_touch(int x, int y, bool down)
         int hs, hw, ys, ysc, yw, yd; spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
         s_drag = false; s_drag_f0 = S->freq_hz;
         s_pinch = false; s_w_c0 = s_wv;
-        s_w_on = s_su < 0 && s_view == V_WORLD && x < WM_BX && y >= CONT_Y && y < CONT_Y + WM_H;   /* a gesture on the map itself */
-        s_drag_ok = s_su < 0 && s_view == V_MAIN && !rtty_layout() && ST->hz_per_col > 0 && y >= ysc - 8 && y < ysc + SCALE_H + 8;   /* the scale bar and a finger's width around it */
+        s_w_on = s_su < 0 && s_tc < 0 && s_view == V_WORLD && x < WM_BX && y >= CONT_Y && y < CONT_Y + WM_H;   /* a gesture on the map itself */
+        s_drag_ok = s_su < 0 && s_tc < 0 && s_view == V_MAIN && !rtty_layout() && ST->hz_per_col > 0 && y >= ysc - 8 && y < ysc + SCALE_H + 8;   /* the scale bar and a finger's width around it */
     } else if (down && s_down && s_w_on) {
         world_gesture(x, y);
     } else if (down && s_down && s_drag_ok) {            /* drag the scale: the spectrum follows the finger */
@@ -2871,7 +2980,7 @@ void ui_tick(void) {}
 ui_action_t ui_encoders(int dt, int dv)
 {
     ui_action_t a = { UIA_NONE, 0 };
-    if (s_su >= 0 || s_view == V_KEYPAD) return a;
+    if (s_su >= 0 || s_tc >= 0 || s_view == V_KEYPAD) return a;
     if (s_flt_focus) {
         int m = S->mode;
         int stepw = m == DM_WFM ? 500 : 50;
@@ -2931,7 +3040,7 @@ ui_action_t ui_encoders(int dt, int dv)
 ui_action_t ui_knob_button(int knob, ui_btn_t ev)
 {
     ui_action_t a = { UIA_NONE, 0 };
-    if (s_su >= 0) return a;
+    if (s_su >= 0 || s_tc >= 0) return a;
     if (knob == 3 && ev == UIB_LONG && s_view == V_MAIN) { a.kind = UIA_RESET_SETTINGS; return a; }   /* manual §6.1 */
     if (!is_home() || s_flt_focus) {                                   /* stock: a knob press leaves a menu */
         if (ev == UIB_SHORT) { s_view = home_view(); s_tile_page = 0; s_flt_focus = s_flt_pbt = false; s_sel = -1; s_content_dirty = true; }

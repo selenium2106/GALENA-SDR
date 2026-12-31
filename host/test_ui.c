@@ -8,6 +8,7 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "world_map.h"
 #include "propagation.h"
+#include "touch_cal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -234,6 +235,54 @@ int main(void)
         ui_encoders(1, 0); ui_draw();                                                              /* wraps to memory page 1 */
         CHECK(!ui_setup_active(), "prop: still in the menu");
         S = keep; ST.utc_ms = keep_utc; ui_full_redraw(); ui_draw();
+    }
+    {   /* touch calibration wizard */
+        const settings_t keep = S;
+        S.touch_cal_on = 0; S.touch_cal_sx = 256; S.touch_cal_sy = 256; S.touch_cal_ox = 0; S.touch_cal_oy = 0;
+
+        /* cancel from the first target: no calibration saved */
+        ui_touch_cal_start(); ui_draw();
+        CHECK(ui_touch_cal_active(), "touch cal: starts");
+        ppm("touchcal0");
+        tapxy(445, 15);                                                                       /* X (first target, header strip) */
+        CHECK(!ui_touch_cal_active() && !S.touch_cal_on, "touch cal: cancel on target 1 saves nothing");
+
+        /* two taps offset from the crosshairs (as a misaligned panel would report) -> a
+         * plausible scale/offset is computed and, on LISTO, saved */
+        ui_touch_cal_start(); ui_draw();
+        tapxy(70, 100);                                                                       /* "raw" point for target 1 (crosshair at 56,92) */
+        ppm("touchcal1");
+        tapxy(402, 250);                                                                      /* "raw" point for target 2 (crosshair at 424,272); kept clear of the Cancelar button */
+        ppm("touchcal2");
+        CHECK(ui_touch_cal_active(), "touch cal: still running on the result page");
+        tapxy(240, 220);                                                                      /* LISTO */
+        CHECK(!ui_touch_cal_active(), "touch cal: result page LISTO ends the wizard");
+        CHECK(S.touch_cal_on == 1, "touch cal: saved as on");
+        CHECK(S.touch_cal_sx > 128 && S.touch_cal_sx < 512 && S.touch_cal_sy > 128 && S.touch_cal_sy < 512,
+              "touch cal: saved scale is plausible (sx=%d sy=%d)", (int)S.touch_cal_sx, (int)S.touch_cal_sy);
+        {   /* the saved calibration actually maps the two raw taps back near their targets */
+            touch_cal_t c = { S.touch_cal_sx, S.touch_cal_ox, S.touch_cal_sy, S.touch_cal_oy };
+            uint16_t x = 70, y = 100; touch_cal_apply(&c, 480, 320, &x, &y);
+            CHECK(abs((int)x - 56) <= 1 && abs((int)y - 92) <= 1, "touch cal: point 1 maps back near its target (%d,%d)", x, y);
+            x = 402; y = 250; touch_cal_apply(&c, 480, 320, &x, &y);
+            CHECK(abs((int)x - 424) <= 1 && abs((int)y - 272) <= 1, "touch cal: point 2 maps back near its target (%d,%d)", x, y);
+        }
+
+        /* two taps too close together: calibration fails, offering Reintentar / Cancelar
+         * instead of silently saving a bad transform */
+        S.touch_cal_on = 0;
+        ui_touch_cal_start(); ui_draw();
+        tapxy(200, 150); tapxy(204, 153);
+        ppm("touchcal_fail");
+        CHECK(ui_touch_cal_active(), "touch cal: failure page still owns the screen");
+        CHECK(!S.touch_cal_on, "touch cal: nothing saved after a failed attempt");
+        tapxy(150, 230);                                                                      /* Reintentar */
+        CHECK(ui_touch_cal_active(), "touch cal: Reintentar restarts, does not exit");
+        tapxy(60, 90); tapxy(60, 90);                                                          /* two more near-identical taps */
+        tapxy(325, 230);                                                                       /* Cancelar on the (second) failure page */
+        CHECK(!ui_touch_cal_active() && !S.touch_cal_on, "touch cal: Cancelar on the failure page exits without saving");
+
+        S = keep; ui_full_redraw(); ui_draw();
     }
     {   /* EASY mode */
         const settings_t keep = S; const int64_t keep_utc = ST.utc_ms;
