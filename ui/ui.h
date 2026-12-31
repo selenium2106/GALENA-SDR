@@ -109,6 +109,8 @@ void ui_splash_show(void);                              /* "GALENA SDR / by Sele
 void ui_splash_end(void);
 void ui_setup_start(void);                              /* first-run setup wizard (full screen); sets settings.setup_done when it ends */
 bool ui_setup_active(void);
+void ui_touch_cal_start(void);                          /* touch calibration wizard (full screen); saves settings.touch_cal_* when it ends */
+bool ui_touch_cal_active(void);                         /* while true, feed ui_touch() RAW (uncalibrated) coordinates -- see app/main.c */
 void ui_spectrum_updated(void);                         /* new spectrum row pushed */
 void ui_decode_line(const char *line);
 /* World map: a moving object heard by a decoder (APRS station, ship, balloon). The same name just moves. */

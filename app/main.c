@@ -56,6 +56,7 @@
 #include "utc_clock.h"
 #include "ili9488.h"
 #include "ft6x36.h"
+#include "touch_cal.h"
 #include "gfx.h"
 #include "spectrum.h"
 #include "spec_fft.h"
@@ -2257,6 +2258,13 @@ int main(void)
             last_touch = now_ms;
             static int up_polls, held; static bool was_down;
             bool raw = ft6x36_poll(&tp);
+            /* touch calibration: skip while the wizard itself is running (it needs the raw
+             * coordinates to calibrate against; see ui_touch_cal_active()/ui/ui.c) */
+            if (raw && s_set.touch_cal_on && !ui_touch_cal_active()) {
+                touch_cal_t cal = { s_set.touch_cal_sx, s_set.touch_cal_ox, s_set.touch_cal_sy, s_set.touch_cal_oy };
+                touch_cal_apply(&cal, 480, 320, &tp.x, &tp.y);
+                if (tp.two) touch_cal_apply(&cal, 480, 320, &tp.x2, &tp.y2);
+            }
             up_polls = raw ? 0 : up_polls + 1;
             /* ghost-touch filter: a contact reaches the UI only after it has lasted need polls (20 ms each);
              * the indicator row (AGC, NB, NR...) asks for 3 more, since that is where ghosts do the most harm */

@@ -19,7 +19,7 @@ test_display: test_display.c ../drivers/ili9488.c ../drivers/ft6x36.c ../ui/gfx.
 test_console: test_console.c ../ui/console.c
 	$(CC) $(CFLAGS) -I../ui $^ -o $@
 
-test_ui: test_ui.c ../ui/ui.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
+test_ui: test_ui.c ../ui/ui.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../drivers/touch_cal.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
 test_cat: test_cat.c ../app/cat.c

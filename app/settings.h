@@ -132,6 +132,14 @@ typedef struct {
     uint8_t  dmr_voice;            /* DMR decoder: voice from the AMBE+2 frames: 0 off, 1 auto (first slot heard), 2 slot 1, 3 slot 2. Default 1. */
     uint8_t  wtf_gamma;            /* waterfall gamma x10 (Malahit V5 "WF GAMMA"): 5..20, default 10 = linear; below 10 brightens weak signals, above 10 darkens the noise */
     uint8_t  p25_follow;           /* P25 decoder: from the control channel, follow voice grants: 0 off (default), 1 clear calls only, 2 all */
+    /* touchscreen calibration (some clones glue the panel slightly off against the LCD):
+     * per-axis scale (Q8.8, 256 = 1.0x) and offset in screen px, from TOOLS > Touch calibration
+     * (drivers/touch_cal.h). touch_cal_on = 0 (default): raw coordinates, unchanged from before
+     * this existed. The *_sx/_sy/_ox/_oy defaults (256,256,0,0) are the identity transform, so an
+     * old record with these fields zero-filled from a shorter save would wrongly read "on" with
+     * zero scale; touch_cal_on gates that. */
+    uint8_t  touch_cal_on;
+    int16_t  touch_cal_sx, touch_cal_ox, touch_cal_sy, touch_cal_oy;
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
