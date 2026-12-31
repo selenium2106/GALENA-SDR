@@ -80,7 +80,7 @@ void settings_sanitize(settings_t *s)
 {
     CLAMP(s->freq_hz, 50000u, 2000000000u);
     if (s->mode >= DM_COUNT) s->mode = DM_AM;
-    CLAMP(s->step_i, 0, 6);
+    CLAMP(s->step_i, 0, 9);
     CLAMP(s->volume, 0, 63);
     if (s->out > OUT_BOTH) s->out = OUT_SPK;
     for (int m = 0; m < DM_COUNT; ++m) {

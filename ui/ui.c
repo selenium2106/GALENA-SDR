@@ -101,7 +101,9 @@ static const theme_t *TH = &THEMES[0];
 #define BTN_H     54
 #define BTN_W     80
 
-const uint32_t ui_steps[7] = { 10, 100, 1000, 5000, 9000, 10000, 100000 };
+/* 3.125/6.25/12.5 kHz: NXDN/DMR/P25 channel spacing, added so digital-mode users can dial
+ * straight onto a channel centre instead of hunting with a 1/5/9 kHz step. */
+const uint32_t ui_steps[10] = { 10, 100, 1000, 3125, 5000, 6250, 9000, 10000, 12500, 100000 };
 
 static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WFM", "CW", "SAM" };
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
@@ -992,7 +994,14 @@ static void draw_info(void)
     char dec[16] = "";
     if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s", DECN[S->decoder], ST->decoder_busy ? " *" : "");
     char step[12]; uint32_t st = ui_steps[S->step_i];
-    if (st >= 1000) snprintf(step, sizeof step, "%lukHz", (unsigned long)(st / 1000)); else snprintf(step, sizeof step, "%luHz", (unsigned long)st);
+    if (st >= 1000) {
+        unsigned whole = (unsigned)(st / 1000), frac = (unsigned)(st % 1000);
+        if (frac) {
+            char f[4]; snprintf(f, sizeof f, "%03u", frac);
+            int n = 3; while (n > 1 && f[n - 1] == '0') f[--n] = 0;   /* 125->125, 250->25, 500->5 */
+            snprintf(step, sizeof step, "%u.%skHz", whole, f);
+        } else snprintf(step, sizeof step, "%ukHz", whole);
+    } else snprintf(step, sizeof step, "%luHz", (unsigned long)st);
     const band_t *bnd = band_of(S->freq_hz);
     const int span_k = ST->hz_per_col > 0 ? (int)(ST->hz_per_col * 480.0 / 1000.0 + 0.5) : 0;     /* the width of the panorama */
     snprintf(b, sizeof b, "%d|%s|%s|%d|%.8s|%.6s|%d", span_k, step, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "", bnd ? bnd->name : "", ST->scan_on);
@@ -2929,7 +2938,7 @@ ui_action_t ui_knob_button(int knob, ui_btn_t ev)
         return a;
     }
     if (knob == 1) {
-        if (ev == UIB_SHORT) S->step_i = (uint8_t)((S->step_i + 1) % 7);
+        if (ev == UIB_SHORT) S->step_i = (uint8_t)((S->step_i + 1) % 10);
         else if (ev == UIB_LONG) {                                     /* AM -> USB -> LSB -> AM (bench) */
             S->mode = S->mode == DM_AM ? DM_USB : S->mode == DM_USB ? DM_LSB : DM_AM;
         }
