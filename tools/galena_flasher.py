@@ -57,10 +57,57 @@ def find_dfu_util():
     raise Fail(tr("no_dfu_util"))
 
 
-def run(args):
+PROGRESS_RE = re.compile(r"\b(\d{1,3})%")
+
+
+def parse_progress(line):
+    """Pulls the percentage out of a dfu-util download/upload progress line, e.g.
+    'Download\\t[=========================] 57%        600000 bytes' -> 57. None if this
+    line isn't one of those (dfu-util prints plenty of other status lines too)."""
+    if "[" not in line or "%" not in line:
+        return None
+    m = PROGRESS_RE.search(line)
+    if not m:
+        return None
+    p = int(m.group(1))
+    return p if 0 <= p <= 100 else None
+
+
+def run(args, on_progress=None):
+    """Run dfu-util, returning (returncode, combined stdout+stderr) exactly as before.
+
+    dfu-util reports download/upload progress by repeatedly overwriting the same terminal line
+    with a bare '\\r' (no '\\n'), which is how you see it live on the Linux CLI. subprocess.run's
+    capture_output buffers everything until the process exits, so that progress was invisible
+    here even though the same dfu-util binary prints it fine on its own. When on_progress is
+    given, stream the output a character at a time instead, split on '\\r' and '\\n' alike, and
+    call on_progress(0..100) for each new percentage so a caller (GUI progress bar, CLI line) can
+    show it as it happens."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    cp = subprocess.run([find_dfu_util()] + args, capture_output=True, text=True, creationflags=flags)
-    return cp.returncode, (cp.stdout or "") + (cp.stderr or "")
+    if on_progress is None:
+        cp = subprocess.run([find_dfu_util()] + args, capture_output=True, text=True, creationflags=flags)
+        return cp.returncode, (cp.stdout or "") + (cp.stderr or "")
+    proc = subprocess.Popen([find_dfu_util()] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, bufsize=1, creationflags=flags)
+    lines, buf, last = [], "", -1
+    while True:
+        ch = proc.stdout.read(1)
+        if ch == "":                            # EOF: dfu-util exited and closed its output
+            break
+        if ch in ("\r", "\n"):
+            if buf:
+                lines.append(buf)
+                p = parse_progress(buf)
+                if p is not None and p != last:
+                    last = p
+                    on_progress(p)
+                buf = ""
+        else:
+            buf += ch
+    if buf:
+        lines.append(buf)
+    proc.wait()
+    return proc.returncode, "\n".join(lines)
 
 
 def dfu_state():
@@ -161,19 +208,19 @@ def verified_backups():
 
 
 # ------------------------------------------------------------------ respaldo, grabado, restauracion
-def read_flash(dest):
-    rc, out = run(["-a", "0", "-s", "0x%08X:0x%X" % (FLASH_BASE, FLASH_SIZE), "-U", str(dest)])
+def read_flash(dest, on_progress=None):
+    rc, out = run(["-a", "0", "-s", "0x%08X:0x%X" % (FLASH_BASE, FLASH_SIZE), "-U", str(dest)], on_progress=on_progress)
     if rc != 0 or not Path(dest).is_file() or Path(dest).stat().st_size != FLASH_SIZE:
         raise Fail(tr("read_fail", out[-600:]))
 
 
-def backup(log=print):
+def backup(log=print, on_progress=None):
     enter_dfu(log)
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
         a, b = Path(t) / "a.bin", Path(t) / "b.bin"
-        say(tr("reading1"), log); read_flash(a)
-        say(tr("reading2"), log); read_flash(b)
+        say(tr("reading1"), log); read_flash(a, on_progress=on_progress)
+        say(tr("reading2"), log); read_flash(b, on_progress=on_progress)
         if a.read_bytes() != b.read_bytes():
             raise Fail(tr("mismatch"))
         data = a.read_bytes()
@@ -186,21 +233,21 @@ def backup(log=print):
     return dest
 
 
-def flash(path, need_backup=True, log=print):
+def flash(path, need_backup=True, log=print, on_progress=None):
     path = Path(path)
     n = check_image(path)
     if need_backup and not verified_backups():
         raise Fail(tr("no_backup", BACKUP_DIR))
     enter_dfu(log)
     say(tr("flashing", n, FLASH_BASE), log)
-    rc, out = run(["-a", "0", "-s", "0x%08X:leave" % FLASH_BASE, "-D", str(path)])
+    rc, out = run(["-a", "0", "-s", "0x%08X:leave" % FLASH_BASE, "-D", str(path)], on_progress=on_progress)
     # dfu-util da un error al "leave": el chip reinicia al instante. Se juzga por la descarga, como el Makefile.
     if "File downloaded successfully" not in out:
         raise Fail(tr("flash_fail", out[-800:]))
     say(tr("flash_done"), log)
 
 
-def restore(path=None, log=print):
+def restore(path=None, log=print, on_progress=None):
     if path is None:
         b = verified_backups()
         if not b:
@@ -211,7 +258,7 @@ def restore(path=None, log=print):
     if s.is_file() and s.read_text().split()[0] != sha256(path):
         raise Fail(tr("backup_corrupt", path.name))
     say(tr("restoring", path.name), log)
-    flash(path, need_backup=False, log=log)
+    flash(path, need_backup=False, log=log, on_progress=on_progress)
 
 
 # ------------------------------------------------------------------ ultima version desde GitHub
@@ -265,19 +312,19 @@ def download_latest(dest_dir, log=print):
     return p, rel
 
 
-def update(log=print):
+def update(log=print, on_progress=None):
     enter_dfu(log)
     if not verified_backups():
         say(tr("update_no_backup"), log)
-        backup(log)
+        backup(log, on_progress=on_progress)
     with tempfile.TemporaryDirectory() as t:
         p, rel = download_latest(t, log)
-        flash(p, log=log)
+        flash(p, log=log, on_progress=on_progress)
     return rel
 
 
 # ------------------------------------------------------------------ controlador USB (Windows)
-def install_driver(log=print):
+def install_driver(log=print, on_progress=None):
     if os.name != "nt":
         say(tr("driver_only_win"), log)
         return
@@ -311,6 +358,10 @@ def gui():
     lang_box.set(NAMES[i18n.LANG]); lang_box.pack(side="right")
     lang_lbl = tk.Label(top); lang_lbl.pack(side="right", padx=(0, 4))
     howto = tk.Label(root, wraplength=620, justify="left", fg="#555"); howto.pack(fill="x", padx=10)
+    prog_row = tk.Frame(root)
+    pbar = ttk.Progressbar(prog_row, orient="horizontal", mode="determinate", maximum=100, length=520)
+    pbar.pack(side="left", fill="x", expand=True)
+    pct_lbl = tk.Label(prog_row, width=5, anchor="e"); pct_lbl.pack(side="left", padx=(6, 0))
     box = scrolledtext.ScrolledText(root, width=84, height=16, state="disabled"); box.pack(padx=10, pady=8)
     btns = {}
     busy = [False]
@@ -319,15 +370,21 @@ def gui():
     def log(m):
         root.after(0, lambda: (box.config(state="normal"), box.insert("end", m + "\n"), box.see("end"), box.config(state="disabled")))
 
+    def update_progress(p):
+        # runs on the worker thread (dfu-util's own output drives it); touch widgets on the main thread only
+        root.after(0, lambda: (pbar.config(value=p), pct_lbl.config(text="%d%%" % p)))
+
     def task(fn, *a):
         def w():
             busy[0] = True
-            root.after(0, lambda: [b.config(state="disabled") for b in btns.values()])
-            try: fn(*a, log=log)
+            root.after(0, lambda: ([b.config(state="disabled") for b in btns.values()],
+                                    pbar.config(value=0), pct_lbl.config(text="0%"),
+                                    prog_row.pack(fill="x", padx=10, pady=(0, 6), before=box)))
+            try: fn(*a, log=log, on_progress=update_progress)
             except Fail as e: log("%s: %s" % (tr("error"), e))
             except Exception as e: log("%s: %r" % (tr("error"), e))
             busy[0] = False
-            root.after(0, lambda: [b.config(state="normal") for b in btns.values()])
+            root.after(0, lambda: ([b.config(state="normal") for b in btns.values()], prog_row.pack_forget()))
         threading.Thread(target=w, daemon=True).start()
 
     def show_state():
@@ -396,20 +453,26 @@ def main():
         set_lang(a.lang)
     if not a.cmd:
         return gui()
+    def cli_progress(p):
+        # dfu-util's own \r-updating progress line, same as running it directly on Linux
+        sys.stdout.write("\r%s: %3d%%" % (tr("cli_progress"), p))
+        sys.stdout.flush()
+        if p >= 100:
+            sys.stdout.write("\n")
     try:
         if a.cmd == "status":
             print("dfu-util:", find_dfu_util()); print(tr("cli_radio_state"), dfu_state())
             print(tr("cli_backups"), *[p.name for p in verified_backups()] or [tr("cli_none")])
         elif a.cmd == "backup":
-            backup()
+            backup(on_progress=cli_progress)
         elif a.cmd == "driver":
             install_driver()
         elif a.cmd == "update":
-            update()
+            update(on_progress=cli_progress)
         elif a.cmd in ("flash", "restore"):
             if not a.yes and input(tr("cli_confirm")).strip().lower() not in tr("yes_words").split():
                 return 1
-            flash(a.file, need_backup=not a.no_backup_check) if a.cmd == "flash" else restore(a.file)
+            flash(a.file, need_backup=not a.no_backup_check, on_progress=cli_progress) if a.cmd == "flash" else restore(a.file, on_progress=cli_progress)
     except Fail as e:
         print(tr("error") + ":", e, file=sys.stderr)
         return 1

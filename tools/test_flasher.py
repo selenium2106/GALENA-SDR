@@ -1,6 +1,7 @@
-import hashlib, sys, tempfile, pathlib
+import hashlib, stat, sys, tempfile, pathlib
 import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import galena_flasher as g
+orig_run = g.run                 # saved before a later test replaces g.run with a stub for update()'s flow
 ok = True
 def chk(c, m):
     global ok
@@ -32,9 +33,9 @@ calls = []
 g.fetch_bytes = lambda url: fw
 g.enter_dfu = lambda log=print: calls.append("dfu")
 bk = pathlib.Path(tempfile.mkdtemp()); g.BACKUP_DIR = bk
-def fake_backup(log=print): calls.append("backup"); d = bk / "backup_1.bin"; data = bytes(g.FLASH_SIZE); d.write_bytes(b"\x01" * g.FLASH_SIZE); d.with_suffix(".sha256").write_text(hashlib.sha256(d.read_bytes()).hexdigest() + "  x\n"); return d
+def fake_backup(log=print, on_progress=None): calls.append("backup"); d = bk / "backup_1.bin"; data = bytes(g.FLASH_SIZE); d.write_bytes(b"\x01" * g.FLASH_SIZE); d.with_suffix(".sha256").write_text(hashlib.sha256(d.read_bytes()).hexdigest() + "  x\n"); return d
 g.backup = fake_backup
-def fake_run(a): calls.append(" ".join(a[:4])); return 0, "File downloaded successfully"
+def fake_run(a, on_progress=None): calls.append(" ".join(a[:4])); return 0, "File downloaded successfully"
 g.run = fake_run
 g.update(log=lambda m: None)
 chk(calls[0] == "dfu" and "backup" in calls and calls[-1].startswith("-a 0 -s 0x08000000:leave"), "update: DFU, respaldo, grabado en 0x08000000: %s" % calls)
@@ -60,4 +61,39 @@ for code in i18n.LANGS:
     chk(g.tr("yes_words").split(), "idioma %s: palabras de confirmacion" % code)
 i18n.set_lang("en"); chk(g.tr("flash_done").startswith("Done"), "ingles")
 i18n.set_lang("es"); chk(g.tr("flash_done").startswith("Listo"), "espanol")
+
+# barra de progreso: parse_progress() sobre lineas sueltas
+chk(g.parse_progress("Download\t[====] 57%        600000 bytes") == 57, "parse_progress: linea tipica de dfu-util")
+chk(g.parse_progress("Upload\t[==========================] 100%        2097152 bytes") == 100, "parse_progress: 100%")
+chk(g.parse_progress("dfu-util 0.11") is None, "parse_progress: linea sin barra -> None")
+chk(g.parse_progress("Opening DFU capable USB device...") is None, "parse_progress: linea de estado -> None")
+
+# run(): dfu-util real sustituido por un script que imprime progreso con \r, como lo hace de verdad
+FAKE_DFU = """#!/usr/bin/env python3
+import sys
+sys.stdout.write("dfu-util 0.11\\n")
+sys.stdout.write("Opening DFU capable USB device...\\n")
+sys.stdout.write("Downloading to address = 0x08000000, size = 1048576\\n")
+for p in (0, 25, 50, 75, 100):
+    sys.stdout.write("Download\\t[%s] %d%%        1048576 bytes\\r" % ("=" * (p // 4), p))
+    sys.stdout.flush()
+sys.stdout.write("\\n")
+sys.stdout.write("Download done.\\n")
+sys.stdout.write("File downloaded successfully\\n")
+"""
+fake_dir = pathlib.Path(tempfile.mkdtemp())
+fake = fake_dir / "dfu-util"
+fake.write_text(FAKE_DFU)
+fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+g.find_dfu_util = lambda: str(fake)
+
+seen = []
+rc, out = orig_run(["-D", "x.bin"], on_progress=seen.append)
+chk(rc == 0, "run(): el dfu-util simulado termina con exito")
+chk(seen == [0, 25, 50, 75, 100], "run(): el callback de progreso ve cada porcentaje en orden: %s" % seen)
+chk("File downloaded successfully" in out, "run(): la salida combinada conserva la linea de exito, streaming de por medio")
+
+rc2, out2 = orig_run(["-D", "x.bin"])  # sin on_progress: sigue el camino antiguo (capture_output)
+chk(rc2 == 0 and "File downloaded successfully" in out2, "run(): sin callback de progreso, el modo antiguo no cambia")
+
 print("flasher tests:", "OK" if ok else "FAILED"); sys.exit(0 if ok else 1)
