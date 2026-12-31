@@ -4,6 +4,8 @@ Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios impor
 
 ## 0.6.2
 
+- **AGC en la voz de DMR/P25/D-STAR.** Ese camino de audio se saltaba el AGC normal (se asumía que el vocoder ya entregaba un nivel parejo), pero cada repetidor/hablante le mete un nivel distinto: una llamada salía casi muda y la siguiente ensordecedora. Ahora un AGC simple (ataque rápido, liberación lenta) nivela el audio del vocoder.
+- **Calibración de pantalla táctil** (SISTEMA > Touch calib.): en placas donde el panel táctil está pegado desfasado respecto a la LCD, un asistente de 2 toques (una cruz arriba-izquierda, otra abajo-derecha) corrige el desfase.
 - **ATT funciona en placas sin el daughterboard HF opcional.** El ATT de GALENA solo escribía al 74HC595/PE4312 de esa placa opcional; en un clon de una sola PCB (sin esa placa) no tenía ningún efecto, aunque el protocolo que lo maneja es correcto byte a byte. Ahora ATT también reduce el gain real del tuner MSI001 (igual que ya hacían LNA/MIXER), así que atenúa de verdad exista o no la placa HF. **Si tu radio sí tiene esa placa**, ATT atenuará dos veces (el chip externo + este ajuste); no hay forma de distinguir en tiempo de ejecución qué placa tienes, así que avisa si es tu caso.
 - **Vext_ON (PD9)** se pone en alto al iniciar, como hace el firmware de fábrica, para alimentar la placa HF opcional cuando sí existe.
 - Pasos de sintonía 3,125/6,25/12,5 kHz para el espaciado de canales en modos digitales.
