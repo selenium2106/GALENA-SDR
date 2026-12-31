@@ -2,6 +2,15 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
+## 0.6.2
+
+- **ATT funciona en placas sin el daughterboard HF opcional.** El ATT de GALENA solo escribía al 74HC595/PE4312 de esa placa opcional; en un clon de una sola PCB (sin esa placa) no tenía ningún efecto, aunque el protocolo que lo maneja es correcto byte a byte. Ahora ATT también reduce el gain real del tuner MSI001 (igual que ya hacían LNA/MIXER), así que atenúa de verdad exista o no la placa HF. **Si tu radio sí tiene esa placa**, ATT atenuará dos veces (el chip externo + este ajuste); no hay forma de distinguir en tiempo de ejecución qué placa tienes, así que avisa si es tu caso.
+- **Vext_ON (PD9)** se pone en alto al iniciar, como hace el firmware de fábrica, para alimentar la placa HF opcional cuando sí existe.
+- Pasos de sintonía 3,125/6,25/12,5 kHz para el espaciado de canales en modos digitales.
+- Metadatos de frecuencia/modo embebidos en las grabaciones IQ.
+- D-STAR: front-end GMSK real (antes era un esqueleto).
+- GalenaFlasher: barra de progreso real durante la lectura/escritura del firmware de la radio.
+
 ## 0.6.0-final: decodificador P25 fase 1
 
 - **Voz DMR/P25 más ligera**: la síntesis del vocoder (mbelib) usa osciladores recursivos en lugar de un `cosf()` por muestra y un generador de ruido xorshift; en PC es ~1,8 veces más rápida con el mismo audio (diferencia espectral < 0,25 dB). Compilado solo en PC, no probado en la radio.
