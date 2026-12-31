@@ -1,4 +1,4 @@
-import hashlib, stat, sys, tempfile, pathlib
+import hashlib, sys, tempfile, pathlib
 import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import galena_flasher as g
 orig_run = g.run                 # saved before a later test replaces g.run with a stub for update()'s flow
@@ -68,9 +68,12 @@ chk(g.parse_progress("Upload\t[==========================] 100%        2097152 b
 chk(g.parse_progress("dfu-util 0.11") is None, "parse_progress: linea sin barra -> None")
 chk(g.parse_progress("Opening DFU capable USB device...") is None, "parse_progress: linea de estado -> None")
 
-# run(): dfu-util real sustituido por un script que imprime progreso con \r, como lo hace de verdad
-FAKE_DFU = """#!/usr/bin/env python3
-import sys
+# run(): dfu-util real sustituido por un script que imprime progreso con \r, como lo hace de verdad.
+# Se invoca como [sys.executable, fake.py, ...args] -- el mismo interprete que ya esta corriendo este
+# test, nunca el .py directo ni un shebang -- para que funcione igual en Linux, macOS y Windows (un
+# shebang no sirve en Windows: CreateProcess intenta correr el script como binario nativo y falla con
+# "%1 is not a valid Win32 application").
+FAKE_DFU = """import sys
 sys.stdout.write("dfu-util 0.11\\n")
 sys.stdout.write("Opening DFU capable USB device...\\n")
 sys.stdout.write("Downloading to address = 0x08000000, size = 1048576\\n")
@@ -82,18 +85,17 @@ sys.stdout.write("Download done.\\n")
 sys.stdout.write("File downloaded successfully\\n")
 """
 fake_dir = pathlib.Path(tempfile.mkdtemp())
-fake = fake_dir / "dfu-util"
+fake = fake_dir / "fake_dfu.py"
 fake.write_text(FAKE_DFU)
-fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-g.find_dfu_util = lambda: str(fake)
+g.find_dfu_util = lambda: sys.executable
 
 seen = []
-rc, out = orig_run(["-D", "x.bin"], on_progress=seen.append)
+rc, out = orig_run([str(fake), "-D", "x.bin"], on_progress=seen.append)
 chk(rc == 0, "run(): el dfu-util simulado termina con exito")
 chk(seen == [0, 25, 50, 75, 100], "run(): el callback de progreso ve cada porcentaje en orden: %s" % seen)
 chk("File downloaded successfully" in out, "run(): la salida combinada conserva la linea de exito, streaming de por medio")
 
-rc2, out2 = orig_run(["-D", "x.bin"])  # sin on_progress: sigue el camino antiguo (capture_output)
+rc2, out2 = orig_run([str(fake), "-D", "x.bin"])  # sin on_progress: sigue el camino antiguo (capture_output)
 chk(rc2 == 0 and "File downloaded successfully" in out2, "run(): sin callback de progreso, el modo antiguo no cambia")
 
 print("flasher tests:", "OK" if ok else "FAILED"); sys.exit(0 if ok else 1)
