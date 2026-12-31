@@ -62,6 +62,15 @@ void board_init(void)
     /* antenna relay coils PD8 (reset) / PD11 (set): outputs, idle low (stock 0x08009300) */
     set(GPIOD, 8, 0); set(GPIOD, 11, 0);
     mode(GPIOD, 8, 1); mode(GPIOD, 11, 1);
+    /* Vext_ON (PD9): powers the optional HF board (74HC595 + PE4312 attenuator + antenna
+     * relay) from its own LD3985 3.3 V regulator. Stock 0x08009308 makes PD8/PD9/PD11
+     * outputs, all low; 0x0800937a then sets PD9 high and leaves it there for the rest of
+     * the run. Without this the attenuator and antenna relay never respond, even though
+     * their own bit-banged protocol is otherwise correct, because the board driving them
+     * is simply unpowered. */
+    set(GPIOD, 9, 0);
+    mode(GPIOD, 9, 1);
+    set(GPIOD, 9, 1);
     /* band switch lines PE10..PE15, preamp PE0, speaker enable PE1 */
     for (uint32_t p = 10; p <= 15; ++p) mode(GPIOE, p, 1);
     set(GPIOE, 0, 0); mode(GPIOE, 0, 1);
