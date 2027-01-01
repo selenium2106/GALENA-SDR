@@ -75,6 +75,9 @@ int main(void)
     CHECK(feed(&c, "att 32\r") == CMD_BADARG, "att 32");
     CHECK(feed(&c, "lna on\r") == CMD_LNA && c.arg == 1, "lna on");
     CHECK(feed(&c, "mixer OFF\r") == CMD_MIXER && c.arg == 0, "mixer OFF");
+    CHECK(feed(&c, "pgaboost off\r") == CMD_PGABOOST && c.arg == 0, "pgaboost off");
+    CHECK(feed(&c, "pgaboost on\r") == CMD_PGABOOST && c.arg == 1, "pgaboost on");
+    CHECK(feed(&c, "pgaboost auto\r") == CMD_BADARG, "pgaboost: on or off only");
     CHECK(feed(&c, "lna maybe\r") == CMD_BADARG, "lna bad value");
     CHECK(feed(&c, "tune 7074\r") == CMD_TUNE && c.arg == 7074, "tune 7074");
     CHECK(feed(&c, "tune 99999999999\r") == CMD_BADARG, "tune overflow");

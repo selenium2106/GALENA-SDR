@@ -343,6 +343,7 @@ static const char *const NRM[]   = { "CLASSIC", "SUBTRACT", "LSA", "MINSTAT", "I
 static const char *const COLN[]  = { "RAINBOW", "GREEN", "GREY", "BLUE", "FIRE", "ICE", "PLASMA", "VIRIDIS",
                                      "MAGMA", "AMBER", "SPECTRUM", "NEON" };           /* spectrum.c palettes */
 static const char *const OVLN[]  = { "AUTO", "MANUAL" };
+static const char *const PGABN[] = { "On", "Off" };      /* indexed by pga_boost_off: 0 = On (the default) */
 static const char *const ANFN[]  = { "OFF", "LIGHT", "STRONG" };
 static const char *const NPRN[]  = { "MANUAL", "VOICE", "CW", "HOME", "QRN" };
 static const char *const SCSRC[] = { "MEMORIES", "BAND" };
@@ -376,6 +377,7 @@ static const tile_t T_RECEPTOR[] = {
     { "F correct",   T_INT,    4, F(fcorr_hz), -20000, 20000, 1, NULL, "Hz", 0 },
     { "USB audio",   T_TOGGLE, 1, F(usb_audio), 0, 1, 1, ONOFF, NULL, 0 },
     { "Overload",    T_ENUM,   1, F(ovl_manual), 0, 1, 1, OVLN, NULL, 0 },        /* AUTO: IF gain backs off while it clips; MANUAL: only RF GAIN */
+    { "PGA boost",   T_ENUM,   1, F(pga_boost_off), 0, 1, 1, PGABN, NULL, 0 },    /* pga_boost_off 0 = on (+20 dB at the codec, the default, matches stock's reset state) */
 };
 static const char *const VCN[4] = { "OFF", "LOW", "MID", "HIGH" };
 /* AUDIO: the audio chain (AGC/EQ/SQL) on page 1, then noise reduction (NB/NR/notch, moved in from the old

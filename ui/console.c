@@ -12,6 +12,7 @@ const char CONSOLE_HELP[] =
     "  att N    front-end attenuator, 0..31 dB\r\n"
     "  lna on|off    tuner LNA gain reduction\r\n"
     "  mixer on|off  tuner mixer gain reduction\r\n"
+    "  pgaboost on|off  codec +20 dB I/Q boost (MENU > Radio)\r\n"
     "  tune N   tune to N kHz (100..2000000)\r\n"
     "  tone on|off   1 kHz test tone to the codec instead of the receiver audio\r\n"
     "  spk on|off    speaker amplifier enable (PE1)\r\n"
@@ -285,6 +286,7 @@ static cmd_t parse(cline_t *c)
     static const struct { const char *name; cmd_t cmd; int32_t lo, hi; bool onoff; } T[] = {
         { "gain", CMD_GAIN, 0, 59, false }, { "att", CMD_ATT, 0, 31, false },
         { "lna", CMD_LNA, 0, 1, true }, { "mixer", CMD_MIXER, 0, 1, true },
+        { "pgaboost", CMD_PGABOOST, 0, 1, true },
         { "tune", CMD_TUNE, 100, 2000000, false },
         { "sfi", CMD_SFI, 60, 300, false },
         { "utc", CMD_UTC, 0, 86399999, false },

@@ -323,7 +323,7 @@ static float lna_gr_db(uint32_t hz) { return hz < 250000000u ? 24.0f : hz < 1000
 static float front_gain_db(void)
 {
     return (float)eff_gain() - (s_set.lna_gr ? lna_gr_db(s_set.freq_hz) : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f)
-           + (s_set.preamp ? 15.0f : 0.0f);
+           + (s_set.preamp ? 15.0f : 0.0f) - (s_set.pga_boost_off ? (float)CODEC_PGA_BOOST_DB : 0.0f);
 }
 
 /* Neural NR memory (ap_hn_t, 47 KB): heap, only while NR Model NEURAL is on. Kept in AXI SRAM it left FT8 and
@@ -1327,7 +1327,7 @@ static void apply_settings(void)
     if (s_hw_valid && CH(noise_preset) && s_set.noise_preset) apply_noise_preset(s_set.noise_preset);
     settings_sanitize(&s_set);
     if (s_hw_valid && CH(decoder)) decoder_preset(s_set.decoder);
-    bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(att_db) || CH(fcorr_hz) || CH(if_shift_on) || CH(if_shift_khz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
+    bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(att_db) || CH(pga_boost_off) || CH(fcorr_hz) || CH(if_shift_on) || CH(if_shift_khz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
     if (CH(mode) || CH(bw_lo) || CH(bw_hi)) {
         set_demod(s_set.mode, s_set.bw_lo[s_set.mode], s_set.bw_hi[s_set.mode]);
         if (s_hw_valid && CH(mode)) rtt_printf("mode %s\n", ui_mode_name(s_set.mode));
@@ -1338,6 +1338,7 @@ static void apply_settings(void)
         else { s_cpu_apply_at = 0; clock_set_speed(s_set.cpu_step); rtt_printf("cpu %lu MHz\n", (unsigned long)(clock_cpu_hz() / 1000000u)); }
     }
     if (CH(att_db)) fe_set_attenuator_db(s_set.att_db);
+    if (CH(pga_boost_off)) codec_set_pga_boost(!s_set.pga_boost_off);   /* at boot too: s_hw_valid is false */
     if (CH(preamp)) fe_preamp(s_set.preamp);
     if (CH(ant_hiz)) fe_set_antenna(s_set.freq_hz, s_set.ant_hiz);
     if (CH(lcd_slow)) lcd_bus_set_slow(s_set.lcd_slow);
@@ -1373,7 +1374,7 @@ static void apply_settings(void)
     }
     if (CH(nr_on) || CH(nr_thresh) || CH(nr_model) || CH(nr_mix) || CH(anf_mode) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(man_gain) || CH(eq_type) || CH(sql_on) ||
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
-        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(att_db) || CH(preamp) || CH(voice_comp))
+        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(att_db) || CH(pga_boost_off) || CH(preamp) || CH(voice_comp))
         apply_audio();
     else if (CH(freq_hz) && s_set.lna_gr && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))
         apply_audio();                                /* squelch threshold follows the S-meter band */
@@ -1686,6 +1687,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     case CMD_GAIN:  s_set.rf_gain = (uint8_t)ra; s_backoff_db = 0; break;
     case CMD_LNA:   s_set.lna_gr = ra != 0; break;
     case CMD_MIXER: s_set.mix_gr = ra != 0; break;
+    case CMD_PGABOOST: s_set.pga_boost_off = ra == 0; break;
     case CMD_ATT:   s_set.att_db = (uint8_t)ra; break;
     case CMD_TUNE:  s_set.freq_hz = (uint32_t)ra * 1000u; break;
     case CMD_CAT_FREQ: s_set.freq_hz = (uint32_t)ra; break;
@@ -1835,9 +1837,9 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     apply_settings();
     if (rc == CMD_CAT_FREQ || rc == CMD_CAT_MODE || rc == CMD_CAT_AF) return;     /* CAT: no console echo */
     if (rc == CMD_TONE || rc == CMD_SPK || rc == CMD_CODEC || rc == CMD_UTC || rc == CMD_PRESEL) rtt_printf("> ");
-    else rtt_printf("set: dial %lu Hz %s, IF gain %u dB, LNA/MIX1 GR %s, MIX/MIX2 GR %s, preamp %s, att %u dB\n> ",
+    else rtt_printf("set: dial %lu Hz %s, IF gain %u dB, LNA/MIX1 GR %s, MIX/MIX2 GR %s, preamp %s, att %u dB, PGA boost %s\n> ",
                     (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode), s_set.rf_gain, s_set.lna_gr ? "on" : "off",
-                    s_set.mix_gr ? "on" : "off", s_set.preamp ? "on" : "off", s_set.att_db);
+                    s_set.mix_gr ? "on" : "off", s_set.preamp ? "on" : "off", s_set.att_db, s_set.pga_boost_off ? "off" : "on");
 }
 
 int main(void)
