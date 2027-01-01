@@ -39,4 +39,9 @@ int      msi001_words(uint32_t f_lo_hz, const msi001_gain_t *g, uint32_t out[5])
 /* Tune: writes only registers that changed (like stock). Returns realized LO Hz. */
 uint32_t msi001_tune(uint32_t f_lo_hz, const msi001_gain_t *g);
 uint32_t msi001_realized_hz(uint32_t f_lo_hz);
+/* Tuner DC offset calibration, written into reg1 bits 14-17 on every msi001_tune(). mode: 0 static
+ * (frozen at boot), 1-3 periodic, 4 one-shot, 5 continuous (the default). speedup: bit 17, trades a
+ * wider notch at the LO for a faster settle. Bench-only; there is no UI for it. */
+void     msi001_set_dccal(uint8_t mode, bool speedup);
+uint32_t msi001_dccal_bits(void);
 #endif

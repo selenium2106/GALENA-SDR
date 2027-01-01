@@ -34,7 +34,7 @@ typedef enum {
     CMD_NONE, CMD_EMPTY, CMD_HELP, CMD_VERSION, CMD_DFU, CMD_UNKNOWN, CMD_BADARG,
     /* radio settings, applied by the main loop; value in cline_t.arg */
     CMD_GAIN, CMD_ATT, CMD_LNA, CMD_MIXER, CMD_PGABOOST, CMD_TUNE,
-    CMD_TONE, CMD_SPK, CMD_CODEC, CMD_OUT, CMD_PREAMP, CMD_MODE, CMD_UTC, CMD_PRESEL,
+    CMD_TONE, CMD_SPK, CMD_CODEC, CMD_DCCAL, CMD_OUT, CMD_PREAMP, CMD_MODE, CMD_UTC, CMD_PRESEL,
     CMD_STATUS, CMD_SAVE, CMD_FRAM, CMD_FRAMSCAN, CMD_DEC, CMD_USBAUDIO, CMD_MYCALL, CMD_QTH,
     CMD_NRBENCH,                                /* time the neural NR network */
     CMD_LRPT_SIM,                               /* arg = Es/N0 in dB (0..40) of the synthetic Meteor signal, -1: stop it */
