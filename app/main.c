@@ -1263,6 +1263,14 @@ static void start_decoder(int dec)
         const ftx_rx_proto_t p = dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4;
         bool ok = ftx_rx_start(p, RX_FS_OUT, 200.0f, 3000.0f);
         if (!ok && s_hn) { hn_give_up("FT8/FT4 needs the heap"); ok = ftx_rx_start(p, RX_FS_OUT, 200.0f, 3000.0f); }
+        /* FT8's full 200-3000 Hz passband at 14 s of capture needs ~320 KB; a board with less
+         * AXI-SRAM headroom (or more static state already in use) can come up short even with
+         * nothing else running. Narrowing the search window trims it to ~300 KB -- still covers
+         * almost all real FT8/FT4 traffic, which clusters well inside 300-2600 Hz anyway. */
+        if (!ok) {
+            ok = ftx_rx_start(p, RX_FS_OUT, 300.0f, 2600.0f);
+            if (ok) rtt_printf("decoder: not enough heap for the full 200-3000 Hz passband, narrowed to 300-2600 Hz\n");
+        }
         if (!ok) rtt_printf("decoder: start failed (heap)\n");
     }
     if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
