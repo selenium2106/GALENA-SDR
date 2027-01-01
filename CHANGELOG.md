@@ -2,6 +2,11 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
+## 0.6.4
+
+- **FT8/FT4 podía fallar al arrancar** ("decoder: start failed (heap)") en radios con menos margen de memoria libre, incluso sin nada más corriendo: el pasabanda completo de búsqueda (200-3000 Hz, captura de 14s) pide ~320KB y algunos radios no llegan a tenerlos libres. Ahora, si falla, reintenta con un pasabanda más angosto (300-2600 Hz, ~300KB) antes de rendirse — cubre casi todo el tráfico real de FT8/FT4.
+- **Gestión de memoria más inteligente entre funciones**: antes, solo FT8/FT4 y LRPT sabían (a mano) que podían apagar el modelo de reducción de ruido neuronal para liberar sus 47KB si los necesitaban. Ahora existe un registro general (`mem_pressure`) donde cualquier función que use mucha memoria de forma opcional se anota una sola vez, y quien necesite memoria la pide sin tener que conocer de antemano quién más podría soltarla — la base para poder agregar más "liberadores" en el futuro sin repetir este caso especial en cada sitio.
+
 ## 0.6.3
 
 - **PGA boost** (MENU > Radio, también `pgaboost on|off` por consola): control del boost de +20 dB del códec sobre la entrada I/Q (NAU88C22 R47/R48). El chip sale de su propio reset con este boost encendido y de fábrica nunca se toca ese registro, así que de fábrica queda encendido igual; esta opción permite apagarlo si una señal fuerte satura el ADC, a costa de sensibilidad en señales débiles. El S-meter no se mueve al cambiarlo (ni con ATT) porque descuenta la ganancia del front-end a propósito, para mostrar siempre la fuerza real de la señal en la antena; la cascada sí muestra el nivel crudo, por eso ahí se nota el cambio.
