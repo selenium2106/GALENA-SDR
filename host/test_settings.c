@@ -103,6 +103,22 @@ int main(void)
         b.fft_max = 20; b.fft_min = -128; settings_sanitize(&b);
         CHECK(b.fft_max == 0 && b.fft_min == -120, "limits (%d, %d)", b.fft_max, b.fft_min);
     }
+    {
+        settings_t o; settings_defaults(&o);
+        CHECK(o.pga_boost_off == 0, "PGA boost default: on (matches the codec's reset state)");
+        /* a record saved before this field existed loads with pga_boost_off = 0 (on),
+         * same as stock, which never writes these codec registers either */
+        typedef struct { uint32_t magic, version, len, crc; } hdr_t;
+        uint32_t old_len = (uint32_t)offsetof(settings_t, pga_boost_off);
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
+        hdr_t h2 = { SET_MAGIC, SET_VERSION, old_len, settings_crc32(&o, old_len) };
+        memcpy(fram + SET_FRAM_ADDR, &h2, sizeof h2);
+        CHECK(settings_load(&t, rd) == SET_LOADED && t.pga_boost_off == 0, "old record: PGA boost stays on (%d)", t.pga_boost_off);
+        settings_t m = o; m.pga_boost_off = 1;
+        CHECK(settings_save(&m, wr, rd), "save PGA boost off");
+        settings_t n; CHECK(settings_load(&n, rd) == SET_LOADED && n.pga_boost_off == 1, "PGA boost off round trip (%d)", n.pga_boost_off);
+        n.pga_boost_off = 6; settings_sanitize(&n); CHECK(n.pga_boost_off == 0 || n.pga_boost_off == 1, "sanitize: PGA boost 0 or 1 (6 -> %d)", n.pga_boost_off);
+    }
     printf(fails ? "settings: FAILED\n" : "settings: OK\n");
     return fails;
 }

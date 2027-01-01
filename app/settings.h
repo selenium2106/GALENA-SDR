@@ -140,6 +140,12 @@ typedef struct {
      * zero scale; touch_cal_on gates that. */
     uint8_t  touch_cal_on;
     int16_t  touch_cal_sx, touch_cal_ox, touch_cal_sy, touch_cal_oy;
+    /* MENU > Radio > PGA boost: 0 = on (the default), 1 = off. The codec's +20 dB boost after
+     * the I/Q input PGA (NAU88C22 R47/R48 bit 8, drivers/codec_nau88c22.h). It is on from
+     * reset, and stock never writes these registers, so it stays on there too; off lowers the
+     * level at the ADC by CODEC_PGA_BOOST_DB, so strong signals overload it later. Ported from
+     * upstream (vk3tr/cooee.sdr, PR #31, idea and patch from vladisslav2011). */
+    uint8_t  pga_boost_off;
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
