@@ -13,6 +13,8 @@ const char CONSOLE_HELP[] =
     "  lna on|off    tuner LNA gain reduction\r\n"
     "  mixer on|off  tuner mixer gain reduction\r\n"
     "  pgaboost on|off  codec +20 dB I/Q boost (MENU > Radio)\r\n"
+    "  dccal N       bench: tuner DC offset calibration, 0 static, 1-3 periodic, 4 one-shot,\r\n"
+    "                5 continuous (default), +8 speed-up; lasts until a restart\r\n"
     "  tune N   tune to N kHz (100..2000000)\r\n"
     "  tone on|off   1 kHz test tone to the codec instead of the receiver audio\r\n"
     "  spk on|off    speaker amplifier enable (PE1)\r\n"
@@ -294,6 +296,7 @@ static cmd_t parse(cline_t *c)
         { "tone", CMD_TONE, 0, 1, true }, { "spk", CMD_SPK, 0, 1, true },
         { "preamp", CMD_PREAMP, 0, 1, true },
         { "codec", CMD_CODEC, 0, 79, false },
+        { "dccal", CMD_DCCAL, 0, 15, false },
         { "fram", CMD_FRAM, 0, 0xffff, false },
         { "iq", CMD_IQREC, 0, 1, true },
     };

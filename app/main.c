@@ -371,6 +371,18 @@ static bool hn_shrink(void)
     return true;
 }
 
+/* A decoder could not get its memory: say so in the log and on the decode lines -- it used to be
+ * only in the log, and the screen then looked as if the decoder had started and just had nothing
+ * to show. */
+static void dec_failed(const char *name)
+{
+    char b[64];
+    rtt_printf("decoder: %s start failed (heap)\n", name);
+    snprintf(b, sizeof b, "%s cannot start: not enough memory", name);
+    ui_decode_line(b);
+    if (s_set.usb_audio) ui_decode_line("USB audio holds heap: off in MENU > System (takes effect next power-on)");
+}
+
 static void apply_audio(void)
 {
     ap_config_t c;
@@ -1251,7 +1263,7 @@ static void start_decoder(int dec)
         cw_rx_init(&s_cw, &c, on_text, NULL);
     } else if (dec == DEC_WSPR) {
         /* WSPR: dial 1.5 kHz below the band's WSPR window (e.g. 14.0956 USB), audio 1400-1600 Hz */
-        if (!wspr_rx_start(RX_FS_OUT, 1500.0f)) rtt_printf("decoder: WSPR start failed\n");
+        if (!wspr_rx_start(RX_FS_OUT, 1500.0f)) dec_failed("WSPR");
     } else if (dec == DEC_RTTY) {
         static const float BAUD[] = { 45.45f, 50.0f, 75.0f }, SHIFT[] = { 85, 170, 425, 450, 850 };
         rtty_rx_cfg_t c; rtty_rx_default_cfg(&c);
@@ -1280,19 +1292,19 @@ static void start_decoder(int dec)
             ok = ftx_rx_start(p, RX_FS_OUT, 300.0f, 2600.0f);
             if (ok) rtt_printf("decoder: not enough heap for the full 200-3000 Hz passband, narrowed to 300-2600 Hz\n");
         }
-        if (!ok) rtt_printf("decoder: start failed (heap)\n");
+        if (!ok) dec_failed(dec == DEC_FT8 ? "FT8" : "FT4");
     }
-    if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
-    if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
-    if (dec == DEC_LRPT && !lrpt_start()) rtt_printf("decoder: LRPT start failed (heap)\n");
-    if (dec == DEC_MESH && !mesh_start()) rtt_printf("decoder: MESH start failed (heap)\n");
-    if (dec == DEC_AIS && !ais_start()) rtt_printf("decoder: AIS start failed (heap)\n");
-    if (dec == DEC_APRS && !aprs_start()) rtt_printf("decoder: APRS start failed (heap)\n");
-    if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
-    if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
-    if (dec == DEC_DMR && !dmr_start()) rtt_printf("decoder: DMR start failed (heap)\n");
-    if (dec == DEC_P25 && !p25_start()) rtt_printf("decoder: P25 start failed (heap)\n");
-    if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
+    if (dec == DEC_HORUS && !horus_start()) dec_failed("HORUS");
+    if (dec == DEC_SONDE && !sonde_start()) dec_failed("SONDE");
+    if (dec == DEC_LRPT && !lrpt_start()) dec_failed("LRPT");
+    if (dec == DEC_MESH && !mesh_start()) dec_failed("MESH");
+    if (dec == DEC_AIS && !ais_start()) dec_failed("AIS");
+    if (dec == DEC_APRS && !aprs_start()) dec_failed("APRS");
+    if (dec == DEC_SSTV && !sstv_start()) dec_failed("SSTV");
+    if (dec == DEC_POCSAG && !pocsag_start()) dec_failed("POCSAG");
+    if (dec == DEC_DMR && !dmr_start()) dec_failed("DMR");
+    if (dec == DEC_P25 && !p25_start()) dec_failed("P25");
+    if (dec == DEC_WEFAX && !wefax_start()) dec_failed("WEFAX");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
@@ -1716,6 +1728,11 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     case CMD_TONE:  s_tone = ra != 0; rtt_printf("tone %s (1 kHz, -6 dBFS)\n", ra ? "on" : "off"); break;
     case CMD_SPK:   board_speaker(ra != 0); rtt_printf("PE1 speaker enable %s\n", ra ? "high" : "low"); break;
     case CMD_CODEC: codec_write((uint8_t)ra, (uint16_t)ra2); rtt_printf("codec R%ld = 0x%03lx\n", (long)ra, (long)ra2); break;
+    case CMD_DCCAL:                            /* sent with the next reg1 write: rewrite it now */
+        msi001_set_dccal((uint8_t)(ra & 7), (ra & 8) != 0);
+        retune();
+        rtt_printf("dccal mode %ld%s (reg1 bits 0x%05lx)\n", (long)(ra & 7), (ra & 8) ? " speed-up" : "", (unsigned long)msi001_dccal_bits());
+        break;
     case CMD_UTC: {
         const int64_t DAY = 86400000;
         int64_t now = utc_now_ms(), t = now - now % DAY + ra;
@@ -1853,7 +1870,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     }
     apply_settings();
     if (rc == CMD_CAT_FREQ || rc == CMD_CAT_MODE || rc == CMD_CAT_AF) return;     /* CAT: no console echo */
-    if (rc == CMD_TONE || rc == CMD_SPK || rc == CMD_CODEC || rc == CMD_UTC || rc == CMD_PRESEL) rtt_printf("> ");
+    if (rc == CMD_TONE || rc == CMD_SPK || rc == CMD_CODEC || rc == CMD_DCCAL || rc == CMD_UTC || rc == CMD_PRESEL) rtt_printf("> ");
     else rtt_printf("set: dial %lu Hz %s, IF gain %u dB, LNA/MIX1 GR %s, MIX/MIX2 GR %s, preamp %s, att %u dB, PGA boost %s\n> ",
                     (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode), s_set.rf_gain, s_set.lna_gr ? "on" : "off",
                     s_set.mix_gr ? "on" : "off", s_set.preamp ? "on" : "off", s_set.att_db, s_set.pga_boost_off ? "off" : "on");
