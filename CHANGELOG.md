@@ -2,6 +2,10 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
+## 0.6.3
+
+- **PGA boost** (MENU > Radio, también `pgaboost on|off` por consola): control del boost de +20 dB del códec sobre la entrada I/Q (NAU88C22 R47/R48). El chip sale de su propio reset con este boost encendido y de fábrica nunca se toca ese registro, así que de fábrica queda encendido igual; esta opción permite apagarlo si una señal fuerte satura el ADC, a costa de sensibilidad en señales débiles. El S-meter no se mueve al cambiarlo (ni con ATT) porque descuenta la ganancia del front-end a propósito, para mostrar siempre la fuerza real de la señal en la antena; la cascada sí muestra el nivel crudo, por eso ahí se nota el cambio.
+
 ## 0.6.2
 
 - **AGC en la voz de DMR/P25/D-STAR.** Ese camino de audio se saltaba el AGC normal (se asumía que el vocoder ya entregaba un nivel parejo), pero cada repetidor/hablante le mete un nivel distinto: una llamada salía casi muda y la siguiente ensordecedora. Ahora un AGC simple (ataque rápido, liberación lenta) nivela el audio del vocoder.
