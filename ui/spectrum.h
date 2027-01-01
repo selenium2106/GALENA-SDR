@@ -3,6 +3,7 @@
 #ifndef SPECTRUM_H
 #define SPECTRUM_H
 #include <stdint.h>
+#include <stdbool.h>
 #include "gfx.h"
 
 #define SPEC_W     480
@@ -27,11 +28,30 @@ typedef struct {
     float   wf_gamma;                 /* waterfall contrast curve: level = x^gamma, 1.0 = linear ("WTF gamma" / 10) */
     /* trace panel colours (0xRRGGBB), set by the UI theme; spec_init() gives the stock look */
     gfx_color_t c_bg, c_grid, c_fill, c_top, c_band, c_mark;
+    /* Auto level (ported from upstream cooee.sdr, DL8LDN): when auto_on, ref_db/range_db are set
+     * each row from the noise floor and the signals instead of FFT max/min, and the waterfall
+     * colours follow the noise too (auto_level() in spectrum.c) instead of wf_gain_db/wf_gamma.
+     * au_c0..au_c1 are the columns the floor is taken from (c1 <= c0: all). */
+    bool    auto_on, au_valid;
+    float   au_floor, au_head;        /* smoothed noise floor (dB) and the peaks above it (the 4th strongest column) */
+    float   au_peak;                  /* the strongest column above the floor (dB): the trace's top */
+    float   au_spread;                /* how far the noise reaches above the floor (dB) */
+    uint8_t au_settle;                /* rows left that take the floor at once (spec_auto_settle) */
+    uint8_t au_still;                 /* rows since the dial last moved (spec_auto_tuned) */
+    bool    au_pend;                  /* the dial has left the span the scale was set on: settle once it rests */
+    int     au_c0, au_c1;
+    uint32_t au_hz, au_now_hz;        /* the dial when the scale last settled, and now (0: not yet told) */
 } spec_t;
 
 void spec_init(spec_t *s);
 void spec_push(spec_t *s, const float *col_db);                 /* trace + one waterfall row */
 void spec_push_ex(spec_t *s, const float *col_db, int add_row); /* trace always, waterfall row only when add_row */
+/* a band, zoom or gain change: follow the new noise floor at once for a few rows */
+void spec_auto_settle(spec_t *s);
+/* the dial moved (span_hz: the width shown). Within the span the scale stays, as it does while
+ * the knob turns; once the dial has left the span it was set on and rests for a few rows,
+ * spec_auto_settle() runs on its own. */
+void spec_auto_tuned(spec_t *s, uint32_t hz, uint32_t span_hz);
 void spec_draw(spec_t *s, int x, int y, int h_spec, int h_wf);
 void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf);
 gfx_color_t spec_palette(uint8_t v);

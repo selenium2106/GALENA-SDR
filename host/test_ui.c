@@ -90,6 +90,83 @@ int main(void)
         for (int i = 0; i < SPEC_W; ++i) col[i] = -100 + 8 * sinf(i * 0.3f + r) + ((i % 97) == 0 ? 50 : 0) + (abs(i - 300) < 3 ? 40 : 0);
         spec_push(&SP, col);
     }
+    {   /* Auto level (ported from upstream cooee.sdr, DL8LDN, issue #24/#29): noise floor 6 dB
+         * above the bottom, range from the signals, 35..100 dB */
+        static spec_t A;
+        float c[SPEC_W];
+        spec_init(&A); A.auto_on = true; A.avg_k = 1.0f;
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -110.0f;
+        spec_push(&A, c);
+        CHECK(fabsf(A.range_db - 35) < 0.1f && fabsf(A.ref_db - A.range_db - (-115.5f)) < 0.1f, "auto, noise only: range %.1f, bottom %.1f", A.range_db, A.ref_db - A.range_db);
+        for (int i = 100; i < 110; ++i) c[i] = -60.0f;
+        for (int k = 0; k < 60; ++k) spec_push(&A, c);
+        CHECK(fabsf(A.range_db - 60) < 1.0f, "auto, a signal 50 dB up: range %.1f (60)", A.range_db);
+        for (int i = 100; i < 110; ++i) c[i] = -10.0f;
+        for (int k = 0; k < 60; ++k) spec_push(&A, c);
+        CHECK(fabsf(A.range_db - 100) < 0.1f, "auto, a very strong signal: range %.1f (100)", A.range_db);
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -80.0f;
+        spec_push(&A, c);
+        CHECK(fabsf(A.ref_db - A.range_db - (-85.5f)) < 0.1f, "auto, the floor jumps: bottom %.1f at once", A.ref_db - A.range_db);
+        for (int i = 0; i < SPEC_W; ++i) c[i] = i < 200 ? -140.0f : -100.0f;    /* half without data */
+        spec_push(&A, c);
+        CHECK(fabsf(A.au_floor - (-99.5f)) < 0.1f, "auto, columns without data do not count: floor %.1f", A.au_floor);
+        /* a floor move under AU_JUMP: followed slowly, but at once after spec_auto_settle (a band change) */
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -100.0f;
+        for (int k = 0; k < 30; ++k) spec_push(&A, c);
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -92.0f;
+        spec_push(&A, c);
+        CHECK(A.au_floor < -97.0f, "auto, an 8 dB floor move: followed slowly (%.1f)", A.au_floor);
+        for (int k = 0; k < 30; ++k) spec_push(&A, c);
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -100.0f;
+        spec_auto_settle(&A); spec_push(&A, c);
+        CHECK(fabsf(A.au_floor - (-99.5f)) < 0.1f, "auto, after a band change: the floor at once (%.1f)", A.au_floor);
+        /* the knob (issue #29): steps of 60 kHz, one a row, over a span of 192 kHz: the floor is followed
+         * slowly while it turns; once the dial rests off the old span, at once; a rest within it, never */
+        {
+            uint32_t hz = 7000000u;
+            spec_auto_tuned(&A, hz, 192000u);
+            for (int k = 0; k < 30; ++k) spec_push(&A, c);
+            for (int i = 0; i < SPEC_W; ++i) c[i] = -92.0f;
+            for (int k = 0; k < 8; ++k) { hz += 60000u; spec_auto_tuned(&A, hz, 192000u); spec_push(&A, c); }
+            CHECK(A.au_floor < -94.0f, "auto, the knob turning: the floor followed slowly (%.1f)", A.au_floor);
+            for (int i = 0; i < SPEC_W; ++i) c[i] = -100.0f;
+            for (int k = 0; k < 4; ++k) spec_push(&A, c);
+            CHECK(fabsf(A.au_floor - (-99.5f)) < 0.1f, "auto, the dial rests 480 kHz away: the floor at once (%.1f)", A.au_floor);
+            for (int k = 0; k < 30; ++k) spec_push(&A, c);
+            for (int i = 0; i < SPEC_W; ++i) c[i] = -92.0f;
+            hz += 150000u; spec_auto_tuned(&A, hz, 192000u);
+            for (int k = 0; k < 6; ++k) spec_push(&A, c);
+            CHECK(A.au_floor < -94.0f, "auto, the dial rests 150 kHz away (in the span): followed slowly (%.1f)", A.au_floor);
+            for (int i = 0; i < SPEC_W; ++i) c[i] = -100.0f;
+            for (int k = 0; k < 40; ++k) spec_push(&A, c);
+            hz = 14074000u; spec_auto_tuned(&A, hz, 192000u);    /* a keypad jump: settles after AU_STILL rows */
+            for (int i = 0; i < SPEC_W; ++i) c[i] = -92.0f;
+            for (int k = 0; k < 4; ++k) spec_push(&A, c);
+            CHECK(fabsf(A.au_floor - (-91.5f)) < 0.1f, "auto, a keypad jump: the floor at once (%.1f)", A.au_floor);
+        }
+        /* an AM carrier two columns wide, 70 dB up (issue #29): under the top, with room; the colours
+         * still span from the 4th strongest column, so the noise keeps its shade */
+        spec_init(&A); A.auto_on = true; A.avg_k = 1.0f;
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -110.0f;
+        c[150] = c[151] = -40.0f;
+        for (int k = 0; k < 10; ++k) spec_push(&A, c);
+        CHECK(A.ref_db >= -40.0f + 3.0f, "auto, a narrow carrier 70 dB up: the top %.1f dB over it (3 or more)", A.ref_db + 40.0f);
+        CHECK(A.au_head < 5.0f, "auto, a narrow carrier: the colours' span stays (%.1f)", A.au_head);
+        /* colours: noise dark, a weak signal stands out, a strong one is at the top; gain and gamma unused */
+        spec_init(&A); A.auto_on = true; A.avg_k = 1.0f; A.wf_gain_db = 20.0f; A.wf_gamma = 0.5f;
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -110.0f;
+        for (int i = 100; i < 110; ++i) c[i] = -100.0f;
+        for (int i = 200; i < 210; ++i) c[i] = -50.0f;
+        spec_push(&A, c);
+        const uint8_t *w = A.wf[A.wf_head];
+        CHECK(w[50] < 40 && w[105] > 90 && w[105] < 200 && w[205] == 255, "auto colours: noise %d, weak %d, strong %d", w[50], w[105], w[205]);
+        /* off: auto fields are inert and the waterfall follows wf_gain_db/wf_gamma as before */
+        spec_init(&A); A.avg_k = 1.0f;
+        for (int i = 0; i < SPEC_W; ++i) c[i] = -110.0f;
+        spec_push(&A, c);
+        CHECK(!A.au_valid, "auto off: au_valid stays false");
+    }
+
     SP.marker_x = 312; SP.band_x0 = 300; SP.band_x1 = 330;
     ui_init(&S, &ST, &SP);
     ui_decode_line("041500 -12 +0.1 1234 ~ CQ VK3TR QF22");

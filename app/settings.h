@@ -146,6 +146,15 @@ typedef struct {
      * level at the ADC by CODEC_PGA_BOOST_DB, so strong signals overload it later. Ported from
      * upstream (vk3tr/cooee.sdr, PR #31, idea and patch from vladisslav2011). */
     uint8_t  pga_boost_off;
+    /* MENU > Spectrum > Auto level: 0 = off (default here -- existing records and existing
+     * GALENA users keep the FFT max/min scale they already have), 1 = on. The trace and
+     * waterfall scale (ref_db/range_db) follows the noise floor and the signals instead of
+     * FFT max/min; editing FFT max, FFT min, Waterfall gain or Waterfall gamma turns it off,
+     * like upstream. Ported from upstream (vk3tr/cooee.sdr, DL8LDN, issue #24/#29); upstream
+     * defaults it on, but GALENA already has its own "FFT min AUTO" preset (fft_min <= -120)
+     * for something else (a fixed top/span, not noise-following), so this is a separate field
+     * and defaults off to leave existing behaviour alone until the user opts in. */
+    uint8_t  auto_level;
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */

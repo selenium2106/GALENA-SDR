@@ -1375,7 +1375,7 @@ static void apply_settings(void)
     if (CH(out)) codec_set_output((codec_out_t)s_set.out);
     if (CH(enc_filter)) { g_enc_tune.filter = g_enc_vol.filter = s_set.enc_filter; }
     if (CH(fft_ave)) s_spec.avg_k = 1.0f / (1.0f + s_set.fft_ave);
-    if (CH(fft_max) || CH(fft_min)) {                    /* top and bottom of the FFT / waterfall level scale */
+    if (CH(fft_max) || CH(fft_min) || CH(auto_level)) {  /* top and bottom of the FFT / waterfall level scale */
         if (s_set.fft_min <= -120) {                     /* AUTO: the stock scale, top -20 dB and the stock span (FFT scale, 60 dB) */
             s_spec.ref_db = -20.0f; s_spec.range_db = (float)s_set.fft_scale;
         } else {
@@ -1383,6 +1383,21 @@ static void apply_settings(void)
             s_spec.range_db = (float)(s_set.fft_max - s_set.fft_min > 10 ? s_set.fft_max - s_set.fft_min : 10);
         }
     }
+    /* Auto level (ported from upstream cooee.sdr, DL8LDN, issue #24/#29): while on, spec_push()
+     * sets ref_db/range_db from the noise floor and the signals every row, overriding the FFT
+     * max/min scale set just above; turning it off falls straight back to that scale (set again
+     * just above, since CH(auto_level) is in its condition too), with no need to wait for FFT
+     * max/min to change. Editing FFT max, FFT min, Waterfall gain or Waterfall gamma from the
+     * menu turns it off (ui/ui.c's tset()), so the change shows at once. */
+    if (CH(auto_level)) s_spec.auto_on = s_set.auto_level;
+    /* after a band, zoom or gain change the scale follows the new floor at once for a few rows,
+     * while the averaged spectrum itself settles; a retune only records the dial (spec_auto_tuned):
+     * the scale settles once it has left the span it was set on and the dial has rested a moment,
+     * not on every step while the knob turns */
+    if (s_hw_valid && CH(freq_hz)) spec_auto_tuned(&s_spec, s_set.freq_hz, (uint32_t)(s_st.hz_per_col * (float)SPEC_W));
+    if (s_hw_valid && (CH(zoom) || CH(att_db) || CH(preamp) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(ant_hiz) ||
+                       CH(decoder) || CH(mode)))
+        spec_auto_settle(&s_spec);
     if (CH(fft_color)) s_spec.pal_id = s_set.fft_color;
     if (CH(fft_fill)) s_spec.fill_mode = s_set.fft_fill;
     if (CH(fft_line)) s_spec.line_id = s_set.fft_line;
