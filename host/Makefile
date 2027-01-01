@@ -105,6 +105,9 @@ ais_m7: test_ais
 	$(M7CC) -I../decoders -T m7bench/bench.ld ais_m7/bench.c ../decoders/ais_rx.c --specs=nosys.specs -lm -o ais_m7/out/bench.elf
 	arm-none-eabi-objcopy -O binary -R .bss ais_m7/out/bench.elf ais_m7/out/bench.bin
 	$(PYTHON) ais_m7/count.py ais_m7/out/bench.elf ais_m7/out/bench.bin ais_m7/out/iq.s16
+test_wwv: test_wwv.c ../decoders/wwv_rx.c ../decoders/wwv_rx.h
+	$(CC) $(CFLAGS) test_wwv.c ../decoders/wwv_rx.c -lm -o $@
+
 HORUS_SRC = ../decoders/horus_rx.c ../decoders/horus_fsk.c ../decoders/horus_l2.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
 HORUS_H   = ../decoders/horus_rx.h ../decoders/horus_fsk.h ../decoders/horus_l2.h ../decoders/horus_golay_tab.h
 test_horus: test_horus.c $(HORUS_SRC) $(HORUS_H)

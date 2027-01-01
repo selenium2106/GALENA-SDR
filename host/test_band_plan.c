@@ -53,6 +53,9 @@ int main(void)
     chk("WEFAX from 40 m -> VMW 7535", DEC_WEFAX, 7074000u, DM_USB, 7533100u,  DM_USB);
     chk("WEFAX from 20 m -> VMC 13920", DEC_WEFAX, 14074000u, DM_LSB, 13918100u, DM_USB);
     chk("WEFAX from MW -> VMC 2628", DEC_WEFAX, 774000u,   DM_AM,  2626100u,   DM_USB);
+    /* WWV: the nearest listed carrier, AM (the decoder rides the carrier itself, not a USB offset) */
+    chk("WWV from 20 m -> 15 MHz",   DEC_WWV,   14074000u, DM_USB, 15000000u,  DM_AM);
+    chk("WWV on 10 MHz stays",       DEC_WWV,   10000000u, DM_AM,  10000000u,  DM_AM);
 
     /* band change (BAND memory recall) with a decoder on: snap within the band only */
     struct { const char *what; int dec; uint32_t hz; uint8_t mode0; bool snap; uint32_t want_hz; int want_mode; } S[] = {
@@ -73,6 +76,8 @@ int main(void)
         { "WEFAX, memory on 11030 (assigned)", DEC_WEFAX, 11030000u, DM_AM, true, 11028100u, DM_USB },
         { "WEFAX, 7.4 MHz memory: too far", DEC_WEFAX,  7400000u, DM_AM,  false,  7400000u,  DM_AM  },
         { "NAVTEX, memory on 518 kHz",    DEC_NAVTEX,   518000u, DM_AM,  true,    517000u,  DM_USB },
+        { "WWV, memory on 10 MHz (assigned)", DEC_WWV, 10000000u, DM_USB, true, 10000000u, DM_AM  },
+        { "WWV, 14 MHz memory: too far",  DEC_WWV,   14074000u, DM_USB, false, 14074000u, DM_USB },
     };
     for (unsigned i = 0; i < sizeof S / sizeof S[0]; ++i) {
         uint32_t hz; uint8_t mode = S[i].mode0;

@@ -81,10 +81,16 @@ static const uint32_t NAVTEX_HZ[] = { 489000, 517000, 4208500, 4209000, 6313000,
  * 5755, 7535, 10555, 15615, 18060 kHz. Carrier (USB dial) 1.9 kHz below. */
 static const uint32_t WEFAX_HZ[] = { 2626100, 5098100, 11028100, 13918100, 20467100,
                                      5753100, 7533100, 10553100, 15613100, 18058100 };
+/* WWV and WWVH (decoders/wwv_rx.c): AM on the carrier */
+static const uint32_t WWV_HZ[] = { 2500000, 5000000, 10000000, 15000000, 20000000, 25000000 };
 #undef U
 #undef L
 #undef C
 #undef N
+
+/* the mode to use on a listed (band_plan_list) frequency: NAVTEX/WEFAX are USB (the decoder's
+ * own centre offset assumes it), WWV is AM on the carrier itself */
+static uint8_t list_mode(int dec) { return dec == DEC_WWV ? DM_AM : DM_USB; }
 
 /* single: one channel; stay_lo..stay_hi (if set): already inside that service band = stay */
 typedef struct { const fq_t *t; int n; bool single; int8_t mode; uint32_t stay_lo, stay_hi; } plan_t;
@@ -96,6 +102,7 @@ const uint32_t *band_plan_list(int dec, int *n)
     switch (dec) {
     case DEC_NAVTEX: *n = (int)(sizeof NAVTEX_HZ / sizeof NAVTEX_HZ[0]); return NAVTEX_HZ;
     case DEC_WEFAX:  *n = (int)(sizeof WEFAX_HZ / sizeof WEFAX_HZ[0]); return WEFAX_HZ;
+    case DEC_WWV:    *n = (int)(sizeof WWV_HZ / sizeof WWV_HZ[0]); return WWV_HZ;         /* fixed: the standard carriers */
     default: *n = 0; return NULL;
     }
 }
@@ -152,7 +159,7 @@ bool band_plan_snap(int dec, uint32_t new_hz, uint32_t *hz, uint8_t *mode)
         uint32_t f = list_nearest(l, nl, new_hz);
         uint32_t d = f > new_hz ? f - new_hz : new_hz - f;
         if (d > 5000u) return false;
-        *hz = f; *mode = DM_USB;
+        *hz = f; *mode = list_mode(dec);
         return true;
     }
     plan_t p;
@@ -175,7 +182,7 @@ bool band_plan_preset(int dec, uint32_t cur_hz, uint32_t *hz, uint8_t *mode)
     *hz = cur_hz;
     int nl;
     const uint32_t *l = band_plan_list(dec, &nl);
-    if (l) { *hz = list_nearest(l, nl, cur_hz); *mode = DM_USB; return *hz != cur_hz; }
+    if (l) { *hz = list_nearest(l, nl, cur_hz); *mode = list_mode(dec); return *hz != cur_hz; }
     plan_t p;
     if (!plan_for(dec, &p)) return false;
     const fq_t *e = NULL;
