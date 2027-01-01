@@ -436,6 +436,13 @@ static const tile_t T_VISUAL[] = {
     { "FFT ave",     T_INT,    1, F(fft_ave), 0, 10, 1, NULL, "", 0 },
     { "FFT max",     T_INT,    2, F(fft_max), -60, 0, 5, NULL, "dB", 0 },      /* top of the level scale: lower it to brighten weak signals */
     { "FFT min",     T_INT,    2, F(fft_min), -120, -30, 5, NULL, "dB", 0 },   /* bottom of the scale (noise floor): raise it for more contrast */
+    /* Auto level (ported from upstream cooee.sdr, DL8LDN, issue #24/#29): the trace and waterfall
+     * scale follows the noise floor and the strong signals instead of FFT max/min/WTF gain/gamma
+     * (ui/spectrum.c's auto_scale()/auto_level()), which show "Auto" and are dimmed while it is
+     * on; editing any of them turns it off (tset()). Off by default here: unlike upstream, FFT
+     * min already has its own unrelated AUTO (fft_auto(), a fixed top/span preset), so this is a
+     * separate field and starts off to leave existing records and behaviour alone. */
+    { "Auto level",  T_TOGGLE, 1, F(auto_level), 0, 1, 1, ONOFF, NULL, 0 },
     { "FFT color",   T_ENUM,   1, F(fft_color), 0, 11, 1, COLN, NULL, 0 },          /* waterfall palette */
     { "FFT fill",    T_ENUM,   1, F(fft_fill), 0, 5, 1, FILLN, NULL, 0 },
     { "FFT line",    T_ENUM,   1, F(fft_line), 0, 7, 1, LINEN, NULL, 0 },
@@ -588,6 +595,10 @@ static void tset(const tile_t *t, int32_t v)
     if (v < t->mn) v = t->mn;
     if (v > t->mx) v = t->mx;
     if (t->sz == 5) { s_clock[t->off] = v; return; }
+    /* FFT max, FFT min, WTF gain and WTF gamma show "Auto" while Auto level is on: editing one
+     * (knob, tap or keypad) turns Auto level off, so the change shows (ported from upstream). */
+    if (t->off == F(fft_max) || t->off == F(fft_min) || t->off == F(wtf_gain) || t->off == F(wtf_gamma))
+        S->auto_level = 0;
     uint8_t *p = (uint8_t *)S + t->off;
     switch (t->sz) {
     case 1: *p = (uint8_t)v; break;
@@ -640,6 +651,8 @@ static void tile_value(const tile_t *t, char *b, size_t n)
         if (t->unit && t->unit[0]) snprintf(b, n, "%ld %s", (long)v, t->unit); else snprintf(b, n, "%ld", (long)v);
         if (t->off == F(reduce_time) || t->off == F(sleep_time)) { if (v == 0) snprintf(b, n, "OFF"); }
         if (t->off == F(fft_min) && v <= FFT_AUTO_MIN) snprintf(b, n, "AUTO");
+        if ((t->off == F(fft_max) || t->off == F(wtf_gain) || t->off == F(wtf_gamma)) && S->auto_level)
+            snprintf(b, n, "Auto");
         if (t->sz == 2 && t->off == F(tz_h)) { if (v == 0) snprintf(b, n, "UTC"); else snprintf(b, n, "UTC%+ld", (long)v); }
         break;
     case T_DECODER: snprintf(b, n, "%s", DECN[S->decoder]); break;
@@ -696,7 +709,9 @@ static void draw_tile(view_t v, int i)
         return;
     }
     char val[24]; tile_value(ti, val, sizeof val);
-    const bool dim = ti->kind == T_INT && ti->off == F(fft_max) && fft_auto();       /* FFT max: not used while FFT min is AUTO */
+    const bool dim = (ti->kind == T_INT && ti->off == F(fft_max) && fft_auto())      /* FFT max: not used while FFT min is AUTO */
+                  || (ti->kind == T_INT && S->auto_level &&                          /* not used while Auto level is on */
+                      (ti->off == F(fft_max) || ti->off == F(fft_min) || ti->off == F(wtf_gain) || ti->off == F(wtf_gamma)));
     const gfx_color_t vc = dim ? DIM : FG, lc = dim ? DIM : TILE_LBL;
     int lw = tiny_w(ti->label);
     gfx_text(x + (TILE_W - lw) / 2, y + (cmp ? 3 : 6), &font_tiny, ti->label, lc, TILE_BG);

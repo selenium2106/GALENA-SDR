@@ -22,6 +22,93 @@ static uint8_t level(const spec_t *s, float db)
     return (uint8_t)(v * 255.0f);
 }
 
+/* Auto level (ported from upstream cooee.sdr, DL8LDN, issue #24/#29): the noise floor (40th
+ * percentile of the columns with data) sits AU_BELOW above the bottom, the strongest column
+ * AU_ABOVE under the top (an AM carrier is one to three columns wide, and with only the 4th
+ * strongest it would run off the top). The waterfall colours still take the 4th strongest, so a
+ * single birdie does not dim the rest. A floor jump (band, attenuator) is taken at once; the
+ * span opens fast and closes slowly. */
+#define AU_LO     (-200)
+#define AU_BINS   256                 /* 1 dB each */
+#define AU_NODATA (-139.5f)           /* above SPEC_NO_DATA_DB (dsp/spec_fft.h) */
+#define AU_BELOW  6.0f
+#define AU_ABOVE  4.0f
+#define AU_MIN    35.0f
+#define AU_MAX    100.0f              /* 1 dB a pixel on a 100 px trace; a strong carrier over a quiet floor still fits */
+#define AU_JUMP   12.0f
+#define AU_SETTLE 15                  /* rows after spec_auto_settle() that take the floor at once */
+#define AU_STILL  3                   /* rows the dial rests before a move off the span settles the scale */
+/* waterfall colours in automatic mode (instead of "Waterfall gain" and "gamma"): 0 from
+ * AU_DARK under the floor, AU_NOISE_LV at the top of the noise, 255 at the strong signals */
+#define AU_DARK     3.0f
+#define AU_NOISE_LV 40.0f
+#define AU_COL_MIN  25.0f             /* noise only: the colours still span this much */
+#define AU_COL_MAX  50.0f             /* stronger signals saturate, the weak keep their colour */
+#define AU_GAMMA    0.7f
+
+static int au_nth(const uint16_t *h, int nth)        /* the bin of the nth smallest, from 0 */
+{
+    int b = 0, sum = 0;
+    for (; b < AU_BINS - 1; ++b) if ((sum += h[b]) > nth) break;
+    return b;
+}
+
+static void auto_scale(spec_t *s, const float *col_db)
+{
+    uint16_t all[AU_BINS] = { 0 }, part[AU_BINS] = { 0 };
+    int n_all = 0, n_part = 0;
+    for (int i = 0; i < SPEC_W; ++i) {
+        if (col_db[i] <= AU_NODATA) continue;
+        int b = (int)(s->avg_db[i] - (float)AU_LO);
+        b = b < 0 ? 0 : b >= AU_BINS ? AU_BINS - 1 : b;
+        all[b]++; n_all++;
+        if (s->au_c1 <= s->au_c0 || (i >= s->au_c0 && i <= s->au_c1)) { part[b]++; n_part++; }
+    }
+    if (s->au_pend && ++s->au_still >= AU_STILL) spec_auto_settle(s);   /* the dial rests, off the old span */
+    if (n_all < 8 || n_part < 8) return;
+    const float nf = (float)(AU_LO + au_nth(part, n_part * 2 / 5)) + 0.5f;
+    const float head = (float)(AU_LO + au_nth(all, n_all - 4)) + 0.5f - nf;
+    const float peak = (float)(AU_LO + au_nth(all, n_all - 1)) + 0.5f - nf;
+    float spread = 2.0f * (nf - 0.5f - (float)(AU_LO + au_nth(part, n_part / 10)));
+    if (spread < 2.0f) spread = 2.0f; else if (spread > 8.0f) spread = 8.0f;
+    if (!s->au_valid || s->au_settle || fabsf(nf - s->au_floor) > AU_JUMP) {
+        if (s->au_settle) s->au_settle--;
+        s->au_floor = nf; s->au_head = head; s->au_peak = peak; s->au_spread = spread; s->au_valid = true;
+    } else {
+        s->au_floor += 0.1f * (nf - s->au_floor);
+        s->au_spread += 0.1f * (spread - s->au_spread);
+        s->au_head += (head > s->au_head ? 0.3f : 0.03f) * (head - s->au_head);
+        s->au_peak += (peak > s->au_peak ? 0.3f : 0.03f) * (peak - s->au_peak);
+    }
+    float range = AU_BELOW + s->au_peak + AU_ABOVE;
+    if (range < AU_MIN) range = AU_MIN; else if (range > AU_MAX) range = AU_MAX;
+    s->range_db = range; s->ref_db = s->au_floor - AU_BELOW + range;
+}
+
+static uint8_t auto_level(const spec_t *s, float db)
+{
+    const float lo = s->au_floor - AU_DARK, nt = s->au_floor + s->au_spread;
+    float head = s->au_head;
+    if (head < AU_COL_MIN) head = AU_COL_MIN; else if (head > AU_COL_MAX) head = AU_COL_MAX;
+    if (db <= lo) return 0;
+    if (db <= nt) return (uint8_t)(AU_NOISE_LV * (db - lo) / (nt - lo));
+    float v = (db - nt) / (s->au_floor + head - nt);
+    if (v > 1) v = 1;
+    return (uint8_t)(AU_NOISE_LV + (255.0f - AU_NOISE_LV) * powf(v, AU_GAMMA));
+}
+
+void spec_auto_settle(spec_t *s) { s->au_settle = AU_SETTLE; s->au_pend = false; s->au_hz = s->au_now_hz; }
+
+/* A move within the span shows the same band: its floor stays. While the knob turns fast each step can be
+ * over 50 kHz, and a settle on every one made the floor jump about; so wait until the dial rests, then
+ * settle once if it has left the span the scale was set on (a keypad, memory or band jump, or a long spin). */
+void spec_auto_tuned(spec_t *s, uint32_t hz, uint32_t span_hz)
+{
+    if (!s->au_hz) s->au_hz = hz;
+    s->au_now_hz = hz; s->au_still = 0;
+    if ((hz > s->au_hz ? hz - s->au_hz : s->au_hz - hz) > span_hz) s->au_pend = true;
+}
+
 void spec_push(spec_t *s, const float *col_db) { spec_push_ex(s, col_db, 1); }
 
 void spec_push_ex(spec_t *s, const float *col_db, int add_row)
@@ -31,12 +118,15 @@ void spec_push_ex(spec_t *s, const float *col_db, int add_row)
         s->avg_db[i] += s->avg_k * (col_db[i] - s->avg_db[i]);
         s->peak_db[i] = s->avg_db[i] > s->peak_db[i] - 0.25f ? s->avg_db[i] : s->peak_db[i] - 0.25f;   /* falls 0.25 dB per row */
     }
+    if (s->auto_on) auto_scale(s, col_db);
+    else s->au_valid = false;
     /* waterfall: the time-averaged level (FFT ave sets how much), softened 1-2-1 across the frequency. The raw FFT of noise
      * swings by several dB from bin to bin and frame to frame: drawn as it is, the picture looks like sandpaper. */
     if (!add_row) return;
     for (int i = 0; i < SPEC_W; ++i) {
         const float l = s->avg_db[i > 0 ? i - 1 : i], c = s->avg_db[i], r = s->avg_db[i < SPEC_W - 1 ? i + 1 : i];
-        s->wf[s->wf_head][i] = level(s, 0.25f * l + 0.5f * c + 0.25f * r + s->wf_gain_db);
+        const float db = 0.25f * l + 0.5f * c + 0.25f * r;
+        s->wf[s->wf_head][i] = s->auto_on && s->au_valid ? auto_level(s, db) : level(s, db + s->wf_gain_db);
     }
 }
 

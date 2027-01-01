@@ -119,6 +119,22 @@ int main(void)
         settings_t n; CHECK(settings_load(&n, rd) == SET_LOADED && n.pga_boost_off == 1, "PGA boost off round trip (%d)", n.pga_boost_off);
         n.pga_boost_off = 6; settings_sanitize(&n); CHECK(n.pga_boost_off == 0 || n.pga_boost_off == 1, "sanitize: PGA boost 0 or 1 (6 -> %d)", n.pga_boost_off);
     }
+    {
+        /* Auto level (ported from upstream cooee.sdr): off by default here (unlike upstream),
+         * so an old record and a fresh default both load with it off. */
+        settings_t o; settings_defaults(&o);
+        CHECK(o.auto_level == 0, "Auto level default: off");
+        typedef struct { uint32_t magic, version, len, crc; } hdr_t;
+        uint32_t old_len = (uint32_t)offsetof(settings_t, auto_level);
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
+        hdr_t h3 = { SET_MAGIC, SET_VERSION, old_len, settings_crc32(&o, old_len) };
+        memcpy(fram + SET_FRAM_ADDR, &h3, sizeof h3);
+        CHECK(settings_load(&t, rd) == SET_LOADED && t.auto_level == 0, "old record: Auto level off (%d)", t.auto_level);
+        settings_t m = o; m.auto_level = 1;
+        CHECK(settings_save(&m, wr, rd), "save Auto level on");
+        settings_t n; CHECK(settings_load(&n, rd) == SET_LOADED && n.auto_level == 1, "Auto level on round trip (%d)", n.auto_level);
+        n.auto_level = 6; settings_sanitize(&n); CHECK(n.auto_level == 0 || n.auto_level == 1, "sanitize: Auto level 0 or 1 (6 -> %d)", n.auto_level);
+    }
     printf(fails ? "settings: FAILED\n" : "settings: OK\n");
     return fails;
 }
