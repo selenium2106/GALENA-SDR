@@ -51,6 +51,8 @@ test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 test_ftx_sens: test_ftx_sens.c ftx_rx_v0.c $(FTX_SRC)
 	$(CC) $(CFLAGS) -DFTX_RX_PROFILE $^ $(FT8_SRC) -lm -o $@
 WSPR_SRC = ../decoders/wspr_rx.c ../decoders/wspr_dec.c ../decoders/wspr_msg.c ../decoders/wspr_fano.c
+test_mem_pressure: test_mem_pressure.c ../app/mem_pressure.c ../app/mem_pressure.h
+	$(CC) $(CFLAGS) -I../app test_mem_pressure.c ../app/mem_pressure.c -o $@
 test_geo: test_geo.c ../decoders/geo.c ../decoders/geo.h
 	$(CC) $(CFLAGS) test_geo.c ../decoders/geo.c -lm -o $@
 

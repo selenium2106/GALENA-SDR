@@ -57,6 +57,7 @@
 #include "ili9488.h"
 #include "ft6x36.h"
 #include "touch_cal.h"
+#include "mem_pressure.h"
 #include "gfx.h"
 #include "spectrum.h"
 #include "spec_fft.h"
@@ -360,6 +361,14 @@ static void hn_give_up(const char *why)
     s_set.nr_on = 0;
     ui_decode_line("NR NEURAL: no room next to this decoder (NR off)");
     rtt_printf("NR NEURAL: %s; NR off\n", why);
+}
+
+/* mem_pressure shrinker: give back the 47 KB if it's actually in use, else nothing to give. */
+static bool hn_shrink(void)
+{
+    if (!s_hn) return false;
+    hn_give_up("another feature needed the heap");
+    return true;
 }
 
 static void apply_audio(void)
@@ -1115,7 +1124,7 @@ static void lrpt_stop(void)
 static bool lrpt_start(void)
 {
     lrpt_stop();
-    if (s_hn) hn_give_up("LRPT needs the heap");        /* the picture, the I/Q ring and the decoder take almost all of it */
+    while (mem_pressure_reclaim()) {}                   /* LRPT: the picture, the I/Q ring and the decoder take almost all of it -- take no chances, free everything reclaimable up front */
     mesh_stop();                                      /* frees the shared I/Q ring */
     s_lrpt = malloc(sizeof *s_lrpt);
     s_sstv_img = s_lrpt ? calloc(UI_SSTV_W * UI_SSTV_H, sizeof *s_sstv_img) : NULL;
@@ -1262,7 +1271,7 @@ static void start_decoder(int dec)
     if (dec == DEC_FT8 || dec == DEC_FT4) {
         const ftx_rx_proto_t p = dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4;
         bool ok = ftx_rx_start(p, RX_FS_OUT, 200.0f, 3000.0f);
-        if (!ok && s_hn) { hn_give_up("FT8/FT4 needs the heap"); ok = ftx_rx_start(p, RX_FS_OUT, 200.0f, 3000.0f); }
+        while (!ok && mem_pressure_reclaim()) ok = ftx_rx_start(p, RX_FS_OUT, 200.0f, 3000.0f);
         /* FT8's full 200-3000 Hz passband at 14 s of capture needs ~320 KB; a board with less
          * AXI-SRAM headroom (or more static state already in use) can come up short even with
          * nothing else running. Narrowing the search window trims it to ~300 KB -- still covers
@@ -1856,6 +1865,7 @@ int main(void)
         extern uint32_t _sitcm[], _eitcm[];
         for (volatile uint32_t *p = _sitcm; p < _eitcm; ++p) *p = 0;
     }
+    mem_pressure_register("NR neural model", 0, hn_shrink);
     dfu_boot_check();                 /* stock: volume-encoder button held at power-on -> USB DFU */
     clock_init();
     mpu_cache_init();
