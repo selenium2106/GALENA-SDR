@@ -25,7 +25,9 @@
 enum { DM_AM = 0, DM_LSB, DM_USB, DM_NFM, DM_WFM, DM_CW, DM_SAM, DM_COUNT };
 /* decoders, cycled by the MODE-menu Decoder button */
 enum { DEC_OFF = 0, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_HORUS,
-       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_LRPT, DEC_DMR, DEC_P25, DEC_COUNT };
+       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_LRPT, DEC_DMR, DEC_P25,
+       DEC_WWV,    /* WWV/WWVH time code (2.5/5/10/15/20/25 MHz AM): sets the clock. Ported from upstream. */
+       DEC_COUNT };
 enum { AGC_OFF = 0, AGC_FAST, AGC_MEDIUM, AGC_SLOW, AGC_LONG, AGC_COUNT };
 enum { OUT_HP = 0, OUT_SPK, OUT_BOTH };
 

@@ -22,7 +22,7 @@ const char CONSOLE_HELP[] =
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
-    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax|lrpt|dmr|p25\r\n"
+    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax|lrpt|dmr|p25|wwv\r\n"
     "                decoder\r\n"
     "  lrpt sim [N]  with dec lrpt: a synthetic Meteor signal (Es/N0 N dB, default 10) instead of the radio, to test\r\n"
     "                the decoder and the picture without a satellite;  lrpt stop  ends it\r\n"
@@ -194,7 +194,7 @@ static cmd_t parse(cline_t *c)
     }
     if (argp && eq(w, "dec")) {
         static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus",
-                                         "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax", "lrpt", "dmr", "p25" };
+                                         "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax", "lrpt", "dmr", "p25", "wwv" };
         for (int i = 0; i < (int)(sizeof D / sizeof D[0]); ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
         return CMD_BADARG;
     }

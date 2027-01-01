@@ -46,6 +46,7 @@
 #include "lrpt_demo.h"
 #include "version.h"
 #include "horus_rx.h"
+#include "wwv_rx.h"
 #include "audio_proc.h"
 #if COOEE_CNR
 #include "ap_cnr.h"
@@ -207,6 +208,14 @@ static unsigned s_ais_next;
 static rs41_rx_t *s_rs41;
 #define SIQ_RING 8192u
 static horus_rx_t *s_horus;          /* HORUS decoder (USB audio, heap while selected) */
+static wwv_rx_t *s_wwv;               /* WWV/WWVH time code (heap, ~10 KB, on the 32 kHz I/Q tap) */
+/* WWV needs the UTC time of the 32 kHz I/Q it is fed, to a few ms: s_siq_sh samples had been
+ * produced (s_siq.head) when our clock read s_siq_su (app_sai_block, the SAI ISR); the main
+ * loop then dates whatever it reads starting at tail sample tl as s_siq_su - (s_siq_sh - tl)
+ * ms of I/Q at 32 kHz. Ported from upstream (vk3tr/cooee.sdr)'s stream-task version of the
+ * same stamp, adapted to read straight from the ISR since GALENA has no separate stream task. */
+static volatile uint32_t s_siq_sh, s_siq_seq;
+static volatile int64_t s_siq_su;
 
 void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
 {
@@ -223,6 +232,12 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     float *dec_in = stereo ? mono : audio;            /* decoders and USB audio get mono */
     sonde_iq_process(&s_siq, iq, frames);            /* return at once unless a 32 kHz I/Q decoder is on */
     sonde_iq_process(&s_siq2, iq, frames);
+    if (s_wwv) {                                      /* stamp: s_siq.head samples in, our clock reads utc_now_ms() */
+        s_siq_seq++;
+        s_siq_sh = atomic_load_explicit(&s_siq.head, memory_order_relaxed);
+        s_siq_su = utc_now_ms();
+        s_siq_seq++;
+    }
     wide_iq_process(&s_wiq, iq, frames);
 
     int16_t pk = 0;
@@ -556,6 +571,51 @@ static void on_horus(const horus_rx_packet_t *p, void *u)
     if (p->fmt == HORUS_FMT_RTTY) rtt_printf("  $$%s\n", p->text);
 }
 
+/* WWV/WWVH: a verified frame gives our clock's error. Take off the radio path (to the
+ * nearer station when the locator is set: 3.34 ms per 1000 km, a skywave path a few per
+ * cent longer than the great circle), then step the clock (an error of 1 s or more, or a
+ * clock never set) or slew it, and put the time in the RTC. Ported from upstream
+ * (vk3tr/cooee.sdr)'s on_wwv_time(), adapted to GALENA's utc_clock.h (utc_set_ms/utc_slew_ms)
+ * and to running with no locking: GALENA has no separate stream task, so wwv_rx_push() and
+ * this callback both run from the main loop, never from an ISR. */
+static void on_wwv_time(const wwv_time_t *t, void *u)
+{
+    (void)u;
+    double delay = 0, hl, ho;
+    if (s_set.qth[0] && geo_locator_to_latlon(s_set.qth, &hl, &ho)) {
+        double a = geo_look(hl, ho, 0.0, 40.68, -105.04, 0.0).dist_km;     /* WWV, Fort Collins */
+        double b = geo_look(hl, ho, 0.0, 21.99, -159.76, 0.0).dist_km;     /* WWVH, Kauai */
+        delay = (a < b ? a : b) * 1.04 / 299.792;
+    }
+    const int64_t off = t->offset_ms - (int64_t)llround(delay);
+    const int64_t truth = utc_now_ms() - off;
+    char line[64];
+    if (!s_clock_set || off >= 1000 || off <= -1000) {
+        utc_set_ms(utc_now_ms() - off);
+        if (s_wwv) wwv_rx_clock_stepped(s_wwv);
+        snprintf(line, sizeof line, "clock set from WWV (was %+lld ms off)", (long long)off);
+    } else if (off > 20 || off < -20) {
+        utc_slew_ms((int32_t)-off);
+        snprintf(line, sizeof line, "clock corrected by %+lld ms (WWV)", (long long)-off);
+    } else snprintf(line, sizeof line, "clock right to %lld ms (WWV)", (long long)off);
+    const bool rtc = rtc_write_ms(truth);
+    s_clock_set = true;
+    ui_decode_line(line);
+    rtt_printf("%s, path delay %.0f ms%s\n", line, delay, rtc ? ", RTC updated" : "");
+}
+
+/* upstream replaces the growing "bits: 0110101..." line in place each second (its UI keeps a
+ * key -> line map); GALENA's decode lines are a plain scroll with no such replace, so printing
+ * that every second would flood it. Only the one-off lines (key == NULL: "seconds locked", and
+ * the once-a-minute verified time report) reach the screen; every line still reaches the
+ * console log, where a scroll is exactly the right place for the per-second detail. */
+static void on_wwv_text(const char *line, const char *key, void *u)
+{
+    (void)u;
+    if (!key) ui_decode_line(line);
+    rtt_printf("wwv: %s\n", line);
+}
+
 static void horus_stop(void) { horus_rx_destroy(s_horus); s_horus = NULL; }
 
 static bool horus_start(void)
@@ -617,6 +677,7 @@ static void sonde_stop(void)
     free(s_dg); s_dg = NULL;
     for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
     free(s_ais_names); s_ais_names = NULL;
+    free(s_wwv); s_wwv = NULL;
     siq_stop();
 }
 
@@ -1192,6 +1253,15 @@ static bool pocsag_start(void)
     return true;
 }
 
+static bool wwv_start(void)
+{
+    sonde_stop();
+    s_wwv = malloc(sizeof *s_wwv);
+    if (s_wwv) wwv_rx_init(s_wwv, on_wwv_time, on_wwv_text, NULL);
+    if (!s_wwv || !siq_start(false)) { sonde_stop(); return false; }
+    return true;
+}
+
 static bool dmr_start(void)
 {
     sonde_stop();
@@ -1305,6 +1375,7 @@ static void start_decoder(int dec)
     if (dec == DEC_DMR && !dmr_start()) dec_failed("DMR");
     if (dec == DEC_P25 && !p25_start()) dec_failed("P25");
     if (dec == DEC_WEFAX && !wefax_start()) dec_failed("WEFAX");
+    if (dec == DEC_WWV && !wwv_start()) dec_failed("WWV");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
@@ -1315,7 +1386,8 @@ static void start_decoder(int dec)
                dec == DEC_WEFAX ? "WEFAX (120 lpm, IOC 576, USB with the dial 1.9 kHz below; BAND page 5)" :
                dec == DEC_LRPT ? "LRPT (Meteor-M N2-3/N2-4, 137.900 or 137.100 MHz, raw I/Q; needs a good antenna)" :
                dec == DEC_DMR ? "DMR (colour code, slot, caller and talk group, voice)" :
-               dec == DEC_P25 ? "P25 phase 1 (NAC, calls, talk groups, channel grants, voice if not encrypted)" : "(not available yet)");
+               dec == DEC_P25 ? "P25 phase 1 (NAC, calls, talk groups, channel grants, voice if not encrypted)" :
+               dec == DEC_WWV ? "WWV/WWVH time code (AM on 2.5/5/10/15/20/25 MHz; sets the clock)" : "(not available yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -2031,7 +2103,14 @@ int main(void)
         if (s_siq_ring) {                                /* 32 kHz I/Q decoders */
             static sonde_iq_sample_t sb[512];
             size_t k;
-            for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim) {
+            for (int lim = 0; lim < 16; ++lim) {
+                const uint32_t tl = atomic_load_explicit(&s_siq.tail, memory_order_relaxed);   /* sb[0]'s sample count, before it moves */
+                if ((k = sonde_iq_read(&s_siq, sb, 512)) == 0) break;
+                if (s_wwv) {
+                    uint32_t q, sh; int64_t su;
+                    do { q = s_siq_seq; sh = s_siq_sh; su = s_siq_su; } while (q != s_siq_seq || (q & 1u));
+                    wwv_rx_push(s_wwv, (const int16_t *)sb, k, (double)su - (double)(int32_t)(sh - tl) * 1000.0 / SONDE_IQ_FS_OUT);
+                }
                 if (s_rs41) rs41_rx_process(s_rs41, (const int16_t *)sb, k);
                 if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
                 if (s_dmr) dmr_rx_process(s_dmr, (const int16_t *)sb, k);
@@ -2442,6 +2521,10 @@ int main(void)
                            (double)hs.bin_tone_hz[0], (double)hs.bin_tone_hz[1], (double)hs.bin_tone_hz[2], (double)hs.bin_tone_hz[3],
                            (double)hs.bin_snr_db, (double)hs.rtty_tone_hz[0], (double)hs.rtty_tone_hz[1], (double)hs.rtty_snr_db,
                            (unsigned long)hs.packets, (unsigned long)hs.crc_fail, (unsigned long)hs.uw_hits);
+            }
+            if (s_wwv) {
+                static const char *const WST[] = { "searching", "seconds locked", "time decoded" };
+                rtt_printf("wwv: %s\n", WST[wwv_rx_state(s_wwv)]);
             }
             if (s_rs41) {
                 rs41_stats_t st; rs41_rx_get_stats(s_rs41, &st);
