@@ -984,6 +984,22 @@ int main(void)
         CHECK(S.freq_hz != before && S.freq_hz != want, "Stations off: Station knob has no schedule to jump on, steps instead");
         S.stn_mode = mode0; S.stn_jump = jump0; S.mode = dm0; S.freq_hz = f0; ST.clock_set = cs0; ST.utc_ms = u0;
     }
+    /* Idioma/Language (MENU > SISTEMA/SYSTEM, first tile): Spanish by default (an existing
+     * record loads with lang = 0, same as every other opt-in field this session), tapping it
+     * cycles to English and back -- the only menu text that actually needed a language at all. */
+    {
+        const uint8_t lang0 = S.lang;
+        CHECK(lang0 == 0, "Idioma/Language: Spanish by default (a zeroed record)");
+        tapxy(280, 290);                               /* SISTEMA/SYSTEM (button index 3) */
+        CHECK(ui_in_menu(), "SISTEMA/SYSTEM opens");
+        tapxy(8 + 45, 70 + 22 + 25);                   /* first tile: Idioma/Language (selects it, like any ENUM tile) */
+        ui_encoders(0, 1);                             /* the select knob steps the selected tile's value */
+        CHECK(S.lang == 1, "Idioma/Language tile: Spanish -> English");
+        ui_encoders(0, 1);
+        CHECK(S.lang == 0, "Idioma/Language tile: English -> Spanish");
+        S.lang = lang0;
+        for (int g = 0; g < 4 && ui_in_menu(); ++g) tapxy(280, 290);   /* back to the main screen */
+    }
 
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
     return fails;

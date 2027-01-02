@@ -315,6 +315,13 @@ static void box(int x, int y, int w, int h, const char *t, gfx_color_t fg, gfx_c
 
 static int tiny_w(const char *t) { return gfx_text_width(&font_tiny, t); }
 
+/* Idioma/Language (MENU > SISTEMA/SYSTEM): the only menu-navigation text that was actually
+ * Spanish-only -- the individual settings tiles (AGC MODE, RF GAIN, THEME...) were already
+ * English either way. L() picks between the bottom nav buttons (BTN_T/BTN_T_EN) and the 4
+ * RECEPTOR/PANTALLA/SISTEMA/DECODIF. screen titles; nothing else needs it. */
+static const char *L(const char *es, const char *en) { return S->lang ? en : es; }
+static const char *const LANGN[] = { "Espanol", "English" };   /* shown in each language's own name, not translated; the font has no accents */
+
 /* ---------------------------------------------------------------- tiles */
 typedef enum { T_TOGGLE, T_INT, T_ENUM, T_ACTION, T_MODESEL, T_DECODER, T_MEM, T_BAND } tkind_t;     /* T_BAND: EASY mode station tile, act = index in EB[] */
 typedef struct {
@@ -421,6 +428,7 @@ static const tile_t T_AUDIO[] = {
 /* SISTEMA: power/CPU, the display bus and panorama rate, touch/encoder behaviour, and the two
  * actions that reconfigure the whole radio (setup wizard, EASY mode). */
 static const tile_t T_SISTEMA[] = {
+    { "Idioma/Language", T_ENUM, 1, F(lang), 0, 1, 1, LANGN, NULL, 0 },            /* the only Spanish-only menu text: L(), BTN_T/BTN_T_EN */
     { "POWER",       T_ENUM,   1, F(power_mode), 0, 2, 1, PWRN, NULL, 0 },          /* battery saver */
     { "Batt warn",   T_TOGGLE, 1, F(batt_warn), 0, 1, 1, ONOFF, NULL, 0 },        /* blink + dim at 15 % / 5 % */
     { "CPU speed",   T_ENUM,   1, F(cpu_step), 0, 1, 1, CPUN, NULL, 0 },          /* MAX 480 MHz, 1/2 = 240: moves the clock spurs */
@@ -1422,12 +1430,13 @@ static void draw_header(void)
     if (changed(E_DOT, b)) gfx_fill(ICON_X + 6, FQ_Y + 32, 10, 8, ST->dirty_settings ? ORANGE : flash ? GREEN : BG);
 }
 
-static const char *const BTN_T[6] = { "RECEPTOR", "AUDIO", "PANTALLA", "SISTEMA", "DECODIF.", "BAND" };
+static const char *const BTN_T[6]    = { "RECEPTOR", "AUDIO", "PANTALLA", "SISTEMA", "DECODIF.", "BAND" };
+static const char *const BTN_T_EN[6] = { "RECEIVER", "AUDIO", "DISPLAY",  "SYSTEM",  "DECODE",   "BAND" };
 static const char *const BTN_E[6] = { "LISTEN", "TUNE", "SOUND", "SCREEN", "MORE", "EXPERT" };
 static void draw_buttons(void)
 {
     char b[16];
-    snprintf(b, sizeof b, "%d%d", (int)s_view, (int)S->easy_mode);
+    snprintf(b, sizeof b, "%d%d%d", (int)s_view, (int)S->easy_mode, (int)S->lang);
     if (!changed(E_BTNS, b)) return;
     for (int i = 0; i < 6; ++i) {
         bool on = S->easy_mode ? (i < 5 && s_view == (view_t)(V_E_LISTEN + i)) : (i == 0 && (s_view == V_RECEPTOR || s_view == V_CLOCK)) || (i == 1 && s_view == V_AUDIO) ||
@@ -1436,7 +1445,7 @@ static void draw_buttons(void)
         const gfx_color_t fc = on ? BTN_ON : BTN_BG;
         gfx_fill(i * BTN_W, BTN_Y, BTN_W, BTN_H, BG);
         pillbox(bx, by, bw, bh, 12, fc, TH->edge);
-        const char *bl = S->easy_mode ? BTN_E[i] : BTN_T[i];
+        const char *bl = S->easy_mode ? BTN_E[i] : (S->lang ? BTN_T_EN[i] : BTN_T[i]);
         const gfx_font_t *bf = gfx_text_width(&font_med, bl) <= bw - 6 ? &font_med
                              : gfx_text_width(&font_small, bl) <= bw - 4 ? &font_small : &font_tiny;   /* RECEPTOR / PANTALLA / DECODIF. don't fit font_med at 80 px */
         int w = gfx_text_width(bf, bl);
@@ -2605,11 +2614,11 @@ static void draw_content(void)
     if (!s_content_dirty) return;
     s_content_dirty = false;
     switch (s_view) {
-    case V_RECEPTOR: title_v("RECEPTOR"); break;
+    case V_RECEPTOR: title_v(L("RECEPTOR", "RECEIVER")); break;
     case V_AUDIO:    title_v("AUDIO"); break;
-    case V_VISUAL:   title_v("PANTALLA"); break;
-    case V_DECODE:   title_v("DECODIF. / MODO"); break;
-    case V_SISTEMA:  title_v("SISTEMA"); break;
+    case V_VISUAL:   title_v(L("PANTALLA", "DISPLAY")); break;
+    case V_DECODE:   title_v(L("DECODIF. / MODO", "DECODE / MODE")); break;
+    case V_SISTEMA:  title_v(L("SISTEMA", "SYSTEM")); break;
     case V_TOOLS:    title_v("TOOLS"); break;
     case V_E_LISTEN: title("LISTEN: tap one. Green good, red poor, blue local"); break;
     case V_E_TUNE:   title("TUNE: steps, type a frequency, or pick how it sounds"); break;

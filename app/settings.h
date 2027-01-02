@@ -168,6 +168,11 @@ typedef struct {
     /* MENU > Spectrum > Station knob: 1 = each click of the tuning knob goes to the next
      * scheduled (or heard) station instead of the usual step. Default 0. */
     uint8_t  stn_jump;
+    /* MENU > SISTEMA/SYSTEM > Idioma/Language: 0 Spanish (the menu's stock text), 1 English.
+     * Picks between ui.c's L(es, en) pairs -- the bottom nav buttons and the RECEPTOR/
+     * PANTALLA/SISTEMA/DECODIF. screen titles; every individual settings tile underneath is
+     * already in English either way. Default 0: leaves existing records unchanged. */
+    uint8_t  lang;
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
