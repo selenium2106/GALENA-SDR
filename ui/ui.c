@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+#include "stations.h"
 #include "world_map.h"
 #include "flags.h"
 #include "touch_cal.h"
@@ -22,7 +24,9 @@ typedef struct {
     bool round;                                   /* rounded corners + bevel (off: flat stock look) */
     gfx_color_t bg, panel, fg, dim, grid, cyan, green, yellow, red, orange, freq,
                 tile_bg, tile_lbl, btn_bg, btn_on, edge, hi, lo, scale_bg, meter_off,
-                sp_bg, sp_grid, sp_fill, sp_top, sp_band, sp_mark;
+                sp_bg, sp_grid, sp_fill, sp_top, sp_band, sp_mark,
+                sp_lab, sp_lab_dim;            /* Stations (ui/stations.c): a name over the spectrum,
+                                                 * heard (a signal there) vs. scheduled only */
 } theme_t;
 
 #define NTHEMES 6
@@ -32,37 +36,43 @@ static const theme_t THEMES[NTHEMES] = {
       RGB(61, 214, 245), RGB(53, 224, 138), RGB(255, 194, 71), RGB(255, 92, 92), RGB(255, 150, 60), RGB(255, 181, 71),
       RGB(22, 36, 60), RGB(255, 194, 71), RGB(28, 50, 86), RGB(44, 100, 172), RGB(84, 128, 196), RGB(110, 160, 230), RGB(8, 14, 26),
       RGB(9, 15, 26), RGB(26, 38, 58),
-      RGB(4, 9, 20), RGB(20, 34, 60), RGB(22, 74, 128), RGB(130, 236, 255), RGB(18, 66, 100), RGB(255, 72, 72) },
+      RGB(4, 9, 20), RGB(20, 34, 60), RGB(22, 74, 128), RGB(130, 236, 255), RGB(18, 66, 100), RGB(255, 72, 72),
+      RGB(255, 194, 71), RGB(140, 160, 190) },
     { "CLASSIC", false,   /* the original look */
       RGB(0, 0, 0), RGB(0, 0, 0), RGB(235, 235, 235), RGB(120, 120, 128), RGB(70, 72, 84),
       RGB(60, 200, 230), RGB(60, 210, 70), RGB(240, 210, 40), RGB(235, 60, 50), RGB(250, 140, 30), RGB(250, 150, 40),
       RGB(78, 82, 96), RGB(235, 200, 60), RGB(96, 100, 116), RGB(150, 156, 176), RGB(170, 175, 190), RGB(0, 0, 0), RGB(0, 0, 0),
       RGB(10, 10, 18), RGB(40, 40, 48),
-      RGB(0, 0, 24), RGB(24, 32, 64), RGB(30, 90, 160), RGB(255, 255, 160), RGB(20, 70, 100), RGB(255, 40, 40) },
+      RGB(0, 0, 24), RGB(24, 32, 64), RGB(30, 90, 160), RGB(255, 255, 160), RGB(20, 70, 100), RGB(255, 40, 40),
+      RGB(242, 179, 61), RGB(150, 160, 172) },
     { "AMBER", true,    /* monochrome amber, easy on the eyes */
       RGB(6, 3, 0), RGB(18, 10, 2), RGB(255, 190, 90), RGB(150, 98, 32), RGB(70, 42, 10),
       RGB(255, 176, 64), RGB(255, 214, 110), RGB(255, 226, 140), RGB(255, 90, 40), RGB(255, 140, 30), RGB(255, 170, 40),
       RGB(40, 24, 6), RGB(255, 214, 110), RGB(70, 40, 8), RGB(140, 84, 14), RGB(190, 120, 30), RGB(230, 160, 60), RGB(20, 10, 0),
       RGB(14, 8, 2), RGB(40, 24, 8),
-      RGB(8, 4, 0), RGB(46, 28, 8), RGB(120, 66, 10), RGB(255, 214, 110), RGB(80, 46, 8), RGB(255, 90, 40) },
+      RGB(8, 4, 0), RGB(46, 28, 8), RGB(120, 66, 10), RGB(255, 214, 110), RGB(80, 46, 8), RGB(255, 90, 40),
+      RGB(255, 214, 110), RGB(170, 120, 50) },
     { "NEON", true,     /* violet with cyan and magenta */
       RGB(7, 3, 18), RGB(16, 8, 36), RGB(240, 236, 255), RGB(140, 120, 190), RGB(62, 32, 112),
       RGB(0, 240, 255), RGB(90, 255, 170), RGB(255, 240, 90), RGB(255, 56, 130), RGB(255, 130, 60), RGB(255, 70, 210),
       RGB(36, 18, 70), RGB(0, 240, 255), RGB(62, 26, 112), RGB(150, 40, 200), RGB(190, 90, 255), RGB(220, 140, 255), RGB(16, 6, 36),
       RGB(12, 6, 28), RGB(36, 20, 64),
-      RGB(8, 3, 22), RGB(40, 20, 80), RGB(100, 30, 150), RGB(0, 240, 255), RGB(60, 20, 110), RGB(255, 70, 210) },
+      RGB(8, 3, 22), RGB(40, 20, 80), RGB(100, 30, 150), RGB(0, 240, 255), RGB(60, 20, 110), RGB(255, 70, 210),
+      RGB(255, 240, 90), RGB(150, 120, 190) },
     { "DAY", true,      /* light, for bright sunlight */
       RGB(238, 242, 248), RGB(255, 255, 255), RGB(16, 24, 38), RGB(98, 110, 130), RGB(184, 196, 214),
       RGB(0, 118, 190), RGB(0, 138, 66), RGB(176, 110, 0), RGB(200, 30, 40), RGB(200, 90, 0), RGB(176, 84, 0),
       RGB(214, 224, 242), RGB(150, 80, 0), RGB(176, 196, 228), RGB(92, 134, 206), RGB(110, 134, 176), RGB(255, 255, 255), RGB(130, 146, 176),
       RGB(226, 232, 242), RGB(208, 216, 230),
-      RGB(230, 236, 247), RGB(190, 204, 226), RGB(140, 176, 230), RGB(18, 66, 160), RGB(198, 222, 255), RGB(214, 30, 30) },
+      RGB(230, 236, 247), RGB(190, 204, 226), RGB(140, 176, 230), RGB(18, 66, 160), RGB(198, 222, 255), RGB(214, 30, 30),
+      RGB(150, 80, 0), RGB(120, 130, 150) },
     { "NIGHT", true,    /* red only, keeps night vision */
       RGB(0, 0, 0), RGB(16, 0, 0), RGB(255, 72, 60), RGB(120, 30, 26), RGB(64, 14, 12),
       RGB(255, 90, 70), RGB(255, 120, 90), RGB(255, 150, 110), RGB(255, 40, 30), RGB(255, 100, 50), RGB(255, 60, 40),
       RGB(40, 6, 6), RGB(255, 130, 100), RGB(70, 10, 10), RGB(130, 20, 18), RGB(190, 40, 34), RGB(230, 80, 70), RGB(14, 0, 0),
       RGB(12, 0, 0), RGB(36, 8, 8),
-      RGB(6, 0, 0), RGB(44, 10, 8), RGB(110, 16, 14), RGB(255, 110, 90), RGB(70, 12, 10), RGB(255, 120, 90) },
+      RGB(6, 0, 0), RGB(44, 10, 8), RGB(110, 16, 14), RGB(255, 110, 90), RGB(70, 12, 10), RGB(255, 120, 90),
+      RGB(255, 150, 110), RGB(140, 50, 44) },
 };
 static const theme_t *TH = &THEMES[0];
 #define BG       (TH->bg)
@@ -355,6 +365,7 @@ static const char *const LRMD[]  = { "OQPSK", "QPSK" };
 static const char *const PHN[]   = { "POWER OFF", "SLEEP" };
 static const char *const TFN[]   = { "OFF", "LOW", "MID", "HIGH" };
 static const char *const RDON[]  = { "SNR", "dBm" };
+static const char *const STNN[]  = { "Off", "Heard", "All" };   /* STN_OFF, STN_HEARD, STN_ALL (settings.h) */
 static const char *const FILLN[] = { "SOLID", "GRADIENT", "LINE", "PALETTE", "BARS", "GLOW" };
 static const char *const LINEN[] = { "THEME", "WHITE", "YELLOW", "GREEN", "CYAN", "ORANGE", "RED", "MAGENTA" };
 static const char *const NBC[]   = { "1", "2", "3", "4", "5 CUBIC", "6 CUBIC" };
@@ -454,6 +465,12 @@ static const tile_t T_VISUAL[] = {
     { "WTF Gain",    T_INT,    1, F(wtf_gain), 0, 100, 5, NULL, "", 0 },
     { "IF offset",   T_TOGGLE, 1, F(if_shift_on), 0, 1, 1, ONOFF, NULL, 0 },      /* ON: dial above the LO (black strip at the right); OFF: dial on the LO */
     { "IF off kHz",  T_INT,    1, F(if_shift_khz), 1, 40, 1, NULL, "kHz", 0 },
+    /* Stations (ui/stations.c, the EiBi shortwave schedule): names over the spectrum and in the
+     * info strip. Off (default here -- opt-in, as with Auto level): Heard shows only a station
+     * with a signal there now; All shows every one scheduled now. Ported from upstream
+     * (vk3tr/cooee.sdr); upstream defaults Heard. */
+    { "Stations",      T_ENUM,   1, F(stn_mode), 0, 2, 1, STNN, NULL, 0 },
+    { "Station knob",  T_TOGGLE, 1, F(stn_jump), 0, 1, 1, ONOFF, NULL, 0 },      /* the tuning knob jumps station to station */
 };
 static const tile_t T_DECODE[] = {
     { "USB", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_USB },
@@ -991,6 +1008,128 @@ static void draw_rtty_lines(int ys, int hs, int yw, int hw)
     }
 }
 
+/* ---------------------------------------------------------------- station names (ui/stations.c)
+ * Shortwave only (under 30 MHz), not on WFM or the RTTY audio scope, and only with the clock
+ * set: the schedule goes by UTC. Ported from upstream (vk3tr/cooee.sdr). */
+static bool stn_shown(void)
+{
+    return S->stn_mode != STN_OFF && ST->clock_set && ST->utc_ms > 0 && S->freq_hz < 30000000u && S->mode != DM_WFM && !rtty_layout();
+}
+
+/* the station scheduled where the dial listens: AM and SAM the carrier at the dial, the
+ * others within the passband (the broadcaster's USB); -1 none */
+static int stn_tuned(void)
+{
+    if (!stn_shown()) return -1;
+    uint32_t lo = S->freq_hz - 600, hi = S->freq_hz + 600;
+    if (S->mode == DM_USB) { lo = S->freq_hz - 600; hi = S->freq_hz + 3000; }
+    if (S->mode == DM_LSB) { lo = S->freq_hz - 3000; hi = S->freq_hz + 600; }
+    int ix[4], n = stn_find(lo, hi, ST->utc_ms, ix, 4), best = -1;
+    uint32_t bd = UINT32_MAX;
+    for (int i = 0; i < n; ++i) {
+        uint32_t f = stn_hz(ix[i]), d = f > S->freq_hz ? f - S->freq_hz : S->freq_hz - f;
+        if (d < bd) { bd = d; best = ix[i]; }
+    }
+    return best;
+}
+
+/* The names over the spectrum: each frequency with a station on the air now (by the
+ * schedule), its short name. "Heard" (a signal there) goes on at 8 dB over the quieter
+ * side 15 columns out and off below 5 dB, and is held 3 s after: so the colours do not
+ * flicker. Placed heard first, then by frequency, each in the row it had before if that
+ * is clear, else the highest of three rows where it does not touch another name: so the
+ * names stay put while the levels move. Stations: Heard shows only those heard. Ported
+ * from upstream (vk3tr/cooee.sdr). */
+enum { STN_NC = 48 };
+typedef struct { uint32_t hz, heard_ms; int16_t col; uint8_t heard, row; float lift; const char *name; int len; } stn_lab_t;
+static stn_lab_t s_lc[STN_NC] __attribute__((section(".axisram")));   /* the last frame's, for the hysteresis and rows; DTCM is nearly full */
+static int s_nlc;
+
+static void stn_labels(void)
+{
+    SP->n_lab = 0;
+    if (!stn_shown() || ST->hz_per_col <= 0 || ST->hz_per_col > 500) { s_nlc = 0; return; }
+    const float half = ST->hz_per_col * (SPEC_W / 2);
+    const uint32_t lo = ST->centre_hz > half ? (uint32_t)(ST->centre_hz - half) : 0, hi = (uint32_t)(ST->centre_hz + half);
+    int ix[STN_NC], n = stn_find(lo, hi, ST->utc_ms, ix, STN_NC);
+    stn_lab_t c[STN_NC];
+    int m = 0;
+    for (int i = 0; i < n; ++i) {
+        const int e = ix[i];
+        const uint32_t hz = stn_hz(e);
+        if (m && c[m - 1].hz == hz) continue;                  /* one name a frequency */
+        int col = (int)lrintf(((float)hz - ST->centre_hz) / ST->hz_per_col) + SPEC_W / 2;
+        if (col < 0 || col >= SPEC_W) continue;
+        float pk = SP->avg_db[col];
+        for (int k = col - 2; k <= col + 2; ++k) if (k >= 0 && k < SPEC_W && SP->avg_db[k] > pk) pk = SP->avg_db[k];
+        int a = col - 15 < 0 ? 0 : col - 15, b = col + 15 >= SPEC_W ? SPEC_W - 1 : col + 15;
+        const float fl = SP->avg_db[a] < SP->avg_db[b] ? SP->avg_db[a] : SP->avg_db[b];   /* the quieter side, 15 columns out */
+        stn_lab_t *l = &c[m++];
+        *l = (stn_lab_t){ hz, 0, (int16_t)col, 0, 0xff, pk - fl, NULL, 0 };
+        l->len = stn_label(e, &l->name);
+        const stn_lab_t *p = NULL;
+        for (int k = 0; k < s_nlc && !p; ++k) if (s_lc[k].hz == l->hz) p = &s_lc[k];
+        if (p) { l->row = p->row; l->heard_ms = p->heard_ms; }
+        const bool was = p && p->heard;                       /* on at 8 dB, off below 5 dB, held 3 s */
+        if (l->lift >= 8.0f || (was && l->lift >= 5.0f)) l->heard_ms = ST->now_ms;
+        l->heard = l->lift >= 8.0f || (was && ST->now_ms - l->heard_ms < 3000u);
+    }
+    int ord[STN_NC], no = 0;
+    for (int pass = 1; pass >= 0; --pass)                     /* heard first, each by frequency */
+        for (int i = 0; i < m; ++i) if (c[i].heard == pass && (pass || S->stn_mode == STN_ALL)) ord[no++] = i;
+    int x1[3][SPEC_NLAB], x2[3][SPEC_NLAB], nr[3] = { 0, 0, 0 };
+    bool placed[STN_NC] = { false };
+    /* two passes: names that had a row try that row first; then the rest (new ones, and
+     * those whose row is now taken) the highest row that is clear */
+    for (int pass = 0; pass < 2; ++pass)
+        for (int q = 0; q < no && SP->n_lab < SPEC_NLAB; ++q) {
+            stn_lab_t *l = &c[ord[q]];
+            if (placed[q] || (pass == 0 && l->row >= 3)) continue;
+            char t[SPEC_LAB_LEN + 1];
+            snprintf(t, sizeof t, "%.*s", l->len, l->name);
+            for (int k = (int)strlen(t) - 1; k > 0 && t[k] == ' '; --k) t[k] = 0;
+            const int w = (int)strlen(t) * font_tiny.w;
+            int x = l->col - w / 2;
+            if (x < 0) x = 0;
+            if (x + w > SPEC_W) x = SPEC_W - w;
+            for (int r = pass ? 0 : l->row; r < (pass ? 3 : l->row + 1); ++r) {
+                bool clear = true;
+                for (int j = 0; j < nr[r] && clear; ++j) if (x < x2[r][j] + 6 && x + w + 6 > x1[r][j]) clear = false;
+                if (!clear) continue;
+                x1[r][nr[r]] = x; x2[r][nr[r]] = x + w; ++nr[r];
+                l->row = (uint8_t)r; placed[q] = true;
+                SP->lab[SP->n_lab].x = (int16_t)x; SP->lab[SP->n_lab].col = l->col; SP->lab[SP->n_lab].row = (uint8_t)r;
+                SP->lab[SP->n_lab].bright = l->heard;
+                memcpy(SP->lab[SP->n_lab].t, t, sizeof t);
+                SP->n_lab++;
+                break;
+            }
+        }
+    for (int q = 0; q < no; ++q) if (!placed[q]) c[ord[q]].row = 0xff;   /* a row is kept only while shown */
+    for (int i = 0; i < m; ++i) {                             /* (filtered out: not in ord) */
+        bool in = false;
+        for (int q = 0; q < no && !in; ++q) in = ord[q] == i;
+        if (!in) c[i].row = 0xff;
+    }
+    memcpy(s_lc, c, (size_t)m * sizeof c[0]); s_nlc = m;
+}
+
+/* Station knob: the next station up (dir > 0) or down. With Stations: Heard, the next heard
+ * one on the screen first; past those (or with All), the next on the schedule. */
+static uint32_t stn_jump_to(uint32_t hz, int dir)
+{
+    if (S->stn_mode == STN_HEARD) {
+        uint32_t best = 0;
+        for (int k = 0; k < s_nlc; ++k) {
+            if (!s_lc[k].heard) continue;
+            const uint32_t f = s_lc[k].hz;
+            if (dir > 0 ? f > hz + 500 && (!best || f < best) : f + 500 < hz && f > best) best = f;
+        }
+        if (best) return best;
+    }
+    return stn_next(hz, dir, ST->utc_ms);
+}
+
 static void draw_decodes(int y)
 {
     for (int i = 0; i < DEC_LINES; ++i)
@@ -1010,7 +1149,7 @@ static void chip(int *x, const char *t, gfx_color_t fg)
 
 static void draw_info(void)
 {
-    char b[48];
+    char b[80];        /* a change-detection key, not shown as-is: room for the Stations name too */
     char dec[16] = "";
     if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s", DECN[S->decoder], ST->decoder_busy ? " *" : "");
     char step[12]; uint32_t st = ui_steps[S->step_i];
@@ -1024,7 +1163,10 @@ static void draw_info(void)
     } else snprintf(step, sizeof step, "%luHz", (unsigned long)st);
     const band_t *bnd = band_of(S->freq_hz);
     const int span_k = ST->hz_per_col > 0 ? (int)(ST->hz_per_col * 480.0 / 1000.0 + 0.5) : 0;     /* the width of the panorama */
-    snprintf(b, sizeof b, "%d|%s|%s|%d|%.8s|%.6s|%d", span_k, step, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "", bnd ? bnd->name : "", ST->scan_on);
+    const int se = stn_tuned();
+    char sn[24] = "";
+    if (se >= 0) snprintf(sn, sizeof sn, "%s%s", stn_name(se), stn_old(ST->utc_ms) ? "*" : "");
+    snprintf(b, sizeof b, "%d|%s|%s|%d|%.8s|%.6s|%d|%.23s", span_k, step, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "", bnd ? bnd->name : "", ST->scan_on, sn);
     if (changed(E_INFO, b)) {
         gfx_fill(0, CONT_Y, 398, INFO_H, BG);
         int x = 4;
@@ -1033,6 +1175,7 @@ static void draw_info(void)
         if (S->mode == DM_WFM && ST->stereo) chip(&x, "STEREO", GREEN);
         if (dec[0]) chip(&x, dec, ST->decoder_busy ? GREEN : CYAN);
         if (ST->scan_on) chip(&x, "SCAN", ORANGE);
+        if (sn[0]) chip(&x, sn, CYAN);                                          /* Stations: the station at the dial; "*" the EiBi list has expired */
         char t[24];
         if (span_k >= 1000) snprintf(t, sizeof t, "%d.%d MHz", span_k / 1000, span_k % 1000 / 100); else snprintf(t, sizeof t, "%d kHz", span_k);
         chip(&x, t, FG);
@@ -1071,13 +1214,13 @@ static void draw_main_content(bool all)
         static int s_rt_key = -1;
         const int key = S->rtty_shift_i * 4 + (S->rtty_rev ? 2 : 0) + (S->mode == DM_USB ? 1 : 0);
         if (all || key != s_rt_key) { s_rt_key = key; draw_rtty_scale(ysc); }
-        if (s_spec_dirty) { spec_draw_at(SP, 0, ys, hs, yw, hw); draw_rtty_lines(ys, hs, yw, hw); s_spec_dirty = false; }
+        if (s_spec_dirty) { SP->n_lab = 0; spec_draw_at(SP, 0, ys, hs, yw, hw); draw_rtty_lines(ys, hs, yw, hw); s_spec_dirty = false; }
         if (dec && s_dec_dirty) { draw_decodes(yd); s_dec_dirty = false; }
         return;
     }
     /* the dial moved (or the zoom changed) since the scale was drawn: its labels are stale */
     if (!all && (ST->centre_hz != s_scale_centre || ST->hz_per_col != s_scale_hpc)) draw_scale(ysc);
-    if (s_spec_dirty) { spec_draw_at(SP, 0, ys, hs, yw, hw); s_spec_dirty = false; }
+    if (s_spec_dirty) { stn_labels(); spec_draw_at(SP, 0, ys, hs, yw, hw); s_spec_dirty = false; }
     if (dec && s_dec_dirty) { draw_decodes(yd); s_dec_dirty = false; }
 }
 
@@ -2592,6 +2735,7 @@ static void theme_apply(void)
     if (SP) {
         SP->c_bg = TH->sp_bg;     SP->c_grid = TH->sp_grid; SP->c_fill = TH->sp_fill;
         SP->c_top = TH->sp_top;   SP->c_band = TH->sp_band; SP->c_mark = TH->sp_mark;
+        SP->c_lab = TH->sp_lab;   SP->c_lab_dim = TH->sp_lab_dim;
     }
     s_need_full = true; s_spec_dirty = true;
 }
@@ -3079,6 +3223,14 @@ ui_action_t ui_encoders(int dt, int dv)
              * whole range: at most 5 detents per 20 ms poll (a fast hand gives 2-3), and the x10
              * acceleration only on the fine steps (x10 on a 100 kHz step is 1 MHz per detent). */
             if (dt > 5) dt = 5; else if (dt < -5) dt = -5;
+            if (S->stn_jump && stn_shown()) {                 /* Station knob: the next station, each click */
+                for (int k = 0; k < (dt > 0 ? dt : -dt); ++k) {
+                    uint32_t f = stn_jump_to(S->freq_hz, dt);
+                    if (!f) break;
+                    S->freq_hz = f;
+                }
+                return a;
+            }
             int32_t mult = ((dt > 2 || dt < -2) && ui_steps[S->step_i] <= 1000) ? 10 : 1;   /* acceleration */
             int64_t st = ui_steps[S->step_i];
             int64_t f = (int64_t)S->freq_hz + (int64_t)dt * mult * st;
