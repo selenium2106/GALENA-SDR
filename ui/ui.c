@@ -1774,19 +1774,40 @@ static ui_action_t tap_sat(int x, int y)
     return a;
 }
 
-/* ---- decoder picker: opened by the MODE menu's Decoder tile ---- */
+/* ---- decoder picker: opened by the MODE menu's Decoder tile ----
+ * 6 columns x 3 rows (18) is all that fits above the button bar (BTN_Y=266) -- a 4th row
+ * runs under it, unreadable and untappable. DEC_COUNT crossed 18 when WWV was added, the
+ * same kind of overflow the tile menus hit before they grew pages (title_v()'s comment),
+ * so this picker now pages too, reusing the shared s_tile_page and the same "< PAGINA" /
+ * "PAGINA >" title-strip pads -- it just can't reuse title_v()/tile_pages() themselves,
+ * since this screen isn't a tile_t[] array. */
 #define DM_COLS 6
+#define DM_ROWS 3
+#define DM_PAGE (DM_COLS * DM_ROWS)
 #define DM_TW   76
 #define DM_TH   42
 static void dm_rect(int i, int *x, int *y) { *x = 4 + (i % DM_COLS) * 79; *y = CONT_Y + 26 + (i / DM_COLS) * 48; }
+static int  dm_pages(void) { return (DEC_COUNT + DM_PAGE - 1) / DM_PAGE; }
 
 static void draw_dec_menu(void)
 {
-    char key[8]; snprintf(key, sizeof key, "%d", S->decoder);
+    const int pages = dm_pages();
+    if (s_tile_page >= pages) s_tile_page = pages - 1;
+    char key[16]; snprintf(key, sizeof key, "%d,%d", S->decoder, s_tile_page);
     if (!changed(E_DEC, key)) return;
-    title("DECODERS");
-    for (int i = 0; i < DEC_COUNT; ++i) {
-        int x, y; dm_rect(i, &x, &y);
+    if (pages <= 1) title("DECODERS");
+    else {
+        char t[24]; snprintf(t, sizeof t, "DECODERS  (%d/%d)", s_tile_page + 1, pages);
+        title(t);
+        const bool can_prev = s_tile_page > 0, can_next = s_tile_page + 1 < pages;
+        pillbox(2, CONT_Y + 3, TILE_PAGE_W, 14, 6, can_prev ? BTN_ON : BTN_BG, TH->edge);
+        pillbox(480 - TILE_PAGE_W - 2, CONT_Y + 3, TILE_PAGE_W, 14, 6, can_next ? BTN_ON : BTN_BG, TH->edge);
+        gfx_text(2 + (TILE_PAGE_W - tiny_w("< PAGINA")) / 2, CONT_Y + 5, &font_tiny, "< PAGINA", can_prev ? FG : DIM, can_prev ? BTN_ON : BTN_BG);
+        gfx_text(480 - TILE_PAGE_W - 2 + (TILE_PAGE_W - tiny_w("PAGINA >")) / 2, CONT_Y + 5, &font_tiny, "PAGINA >", can_next ? FG : DIM, can_next ? BTN_ON : BTN_BG);
+    }
+    const int lo = s_tile_page * DM_PAGE, hi = lo + DM_PAGE > DEC_COUNT ? DEC_COUNT : lo + DM_PAGE;
+    for (int i = lo; i < hi; ++i) {
+        int x, y; dm_rect(i - lo, &x, &y);
         const bool cur = i == S->decoder;
         rbox(x, y, DM_TW, DM_TH, cur ? BTN_ON : TILE_BG, cur ? GREEN : GRID, RB_BEVEL | (cur ? RB_THICK : 0));
         const gfx_font_t *f = &font_small;
@@ -1797,8 +1818,15 @@ static void draw_dec_menu(void)
 static ui_action_t tap_dec(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
-    for (int i = 0; i < DEC_COUNT; ++i) {
-        int tx, ty; dm_rect(i, &tx, &ty);
+    const int pages = dm_pages();
+    if (y >= CONT_Y + 2 && y < CONT_Y + 19 && pages > 1) {             /* the title strip: "< PAGINA" / "PAGINA >" */
+        if (x < 2 + TILE_PAGE_W && s_tile_page > 0) { s_tile_page--; s_content_dirty = true; }
+        else if (x >= 480 - TILE_PAGE_W - 2 && s_tile_page + 1 < pages) { s_tile_page++; s_content_dirty = true; }
+        return a;
+    }
+    const int lo = s_tile_page * DM_PAGE, hi = lo + DM_PAGE > DEC_COUNT ? DEC_COUNT : lo + DM_PAGE;
+    for (int i = lo; i < hi; ++i) {
+        int tx, ty; dm_rect(i - lo, &tx, &ty);
         if (x >= tx && x < tx + DM_TW && y >= ty && y < ty + DM_TH) {
             S->decoder = (uint8_t)i;
             s_view = V_DECODE; s_tile_page = 0; s_sel = -1; s_content_dirty = true; s_cache[E_DEC][0] = 0;       /* back to the DECODIF. menu */
@@ -2713,7 +2741,7 @@ static ui_action_t tap_menu(int x, int y)
     case T_INT:
         if (S->easy_mode) { int32_t v = tget(ti) + ti->step; tset(ti, v > ti->mx ? ti->mn : v); }
         break;
-    case T_DECODER: s_sel = old; go(V_DEC); return a;                 /* the decoder picker: one tile per decoder */
+    case T_DECODER: s_sel = old; go(V_DEC); s_tile_page = S->decoder / DM_PAGE; return a;  /* the decoder picker: one tile per decoder, opens on its page */
     case T_MODESEL: {
         const uint8_t om = S->mode;
         if (ti->act == DM_AM && S->mode == DM_AM) settings_am_toggle(S);   /* AM <-> AM BC */
