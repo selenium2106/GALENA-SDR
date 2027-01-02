@@ -23,6 +23,9 @@
 
 /* demodulators, in MODE-menu order */
 enum { DM_AM = 0, DM_LSB, DM_USB, DM_NFM, DM_WFM, DM_CW, DM_SAM, DM_COUNT };
+/* stn_mode (ui/stations.c): reordered from upstream's STN_HEARD=0/STN_OFF=1/STN_ALL=2 so the
+ * zero-filled (memset) default here is Off, not Heard -- same reasoning as auto_level. */
+enum { STN_OFF = 0, STN_HEARD, STN_ALL };
 /* decoders, cycled by the MODE-menu Decoder button */
 enum { DEC_OFF = 0, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_HORUS,
        DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_LRPT, DEC_DMR, DEC_P25,
@@ -157,6 +160,14 @@ typedef struct {
      * for something else (a fixed top/span, not noise-following), so this is a separate field
      * and defaults off to leave existing behaviour alone until the user opts in. */
     uint8_t  auto_level;
+    /* MENU > Spectrum > Stations: the EiBi shortwave schedule (ui/stations.c), names of
+     * scheduled stations over the spectrum and in the info strip. 0 Heard (only those with a
+     * signal), 1 Off (default here -- ditto, opt-in), 2 All scheduled now. Ported from
+     * upstream (vk3tr/cooee.sdr); upstream defaults Heard. */
+    uint8_t  stn_mode;
+    /* MENU > Spectrum > Station knob: 1 = each click of the tuning knob goes to the next
+     * scheduled (or heard) station instead of the usual step. Default 0. */
+    uint8_t  stn_jump;
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */

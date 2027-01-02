@@ -12,6 +12,7 @@ void spec_init(spec_t *s)
     for (int i = 0; i < SPEC_W; ++i) s->peak_db[i] = -140.0f;
     s->c_bg = RGB(0, 0, 24); s->c_grid = RGB(24, 32, 64); s->c_fill = RGB(30, 90, 160);
     s->c_top = RGB(255, 255, 160); s->c_band = RGB(20, 70, 100); s->c_mark = RGB(255, 40, 40);
+    s->c_lab = RGB(242, 179, 61); s->c_lab_dim = RGB(150, 160, 172);
 }
 
 static uint8_t level(const spec_t *s, float db)
@@ -159,7 +160,58 @@ typedef struct {
     const spec_t *s; int h;
     uint8_t top[SPEC_W], peak[SPEC_W];
     gfx_color_t c_line, c_fill;              /* effective trace colours (theme or the chosen one) */
+    const gfx_font_t *f;                                  /* the labels' glyphs: font_tiny */
+    const uint8_t *g[SPEC_NLAB][SPEC_LAB_LEN];             /* each label character's glyph data, NULL none */
 } trace_ctx;
+
+/* GALENA's font format (ui/gfx.h): monospace cells, 4-bit alpha, 2 px/byte, row-major w*h;
+ * glyph(f,c)/alpha() mirror the private helpers in gfx.c (not exported -- these are the same
+ * lookup against the same public gfx_font_t fields). */
+static const uint8_t *lab_glyph(const gfx_font_t *f, char c)
+{
+    const char *p = strchr(f->chars, c);
+    return p && c != '\0' ? f->data + f->offs[p - f->chars] : NULL;
+}
+static int lab_alpha(const uint8_t *g, int gw, int x, int y)
+{
+    int idx = y * gw + x;
+    return (g[idx >> 1] >> ((idx & 1) * 4)) & 0x0f;
+}
+
+/* the labels crossing this row, over what is already drawn: the glyphs' 4-bit alpha blended in.
+ * Ported from upstream cooee.sdr (ui/spectrum.c row_labels()), against GALENA's own font format. */
+static void row_labels(const trace_ctx *t, int row, uint8_t *p0, int w)
+{
+    const gfx_font_t *f = t->f;
+    for (int i = 0; i < t->s->n_lab; ++i) {
+        const int gy = row - t->s->lab[i].row * f->h;
+        if (gy < 0 || gy >= f->h) continue;
+        const gfx_color_t c = t->s->lab[i].bright ? t->s->c_lab : t->s->c_lab_dim;
+        const int cr = (int)(c >> 16 & 255), cg = (int)(c >> 8 & 255), cb = (int)(c & 255);
+        if (gy >= f->h - 2 && t->s->lab[i].col >= 0 && t->s->lab[i].col < w) {   /* the tick: 3 px wide, 2 rows */
+            for (int x = t->s->lab[i].col - 1; x <= t->s->lab[i].col + 1; ++x)
+                if (x >= 0 && x < w && (x == t->s->lab[i].col || gy == f->h - 2)) gfx_put(p0 + 3 * x, c);
+        }
+        for (int k = 0; k < SPEC_LAB_LEN && t->s->lab[i].t[k]; ++k) {
+            const uint8_t *g = t->g[i][k];
+            if (!g) continue;
+            for (int gx = 0; gx < f->w; ++gx) {
+                const int x = t->s->lab[i].x + k * f->w + gx;
+                if (x < 0 || x >= w) continue;
+                const int a = lab_alpha(g, f->w, gx, gy);
+                if (!a) continue;
+                uint8_t *q = p0 + 3 * x;
+#ifdef LCD_SWAP_RB
+                const int r0 = q[2], b0 = q[0];
+#else
+                const int r0 = q[0], b0 = q[2];
+#endif
+                const int g0 = q[1];
+                gfx_put(q, RGB(r0 + (cr - r0) * a / 15, g0 + (cg - g0) * a / 15, b0 + (cb - b0) * a / 15));
+            }
+        }
+    }
+}
 
 /* trace colour choices 1..7 (0 = the theme's) */
 static gfx_color_t line_colour(int id)
@@ -210,6 +262,7 @@ static void row_trace(int row, uint8_t *p, int w, void *vctx)
         if (x == sp->marker_x) c = sp->c_mark;
         gfx_put(p, c);
     }
+    if (sp->n_lab) row_labels(t, row, p - 3 * w, w);
 }
 
 typedef struct { const spec_t *s; uint8_t pal[256][3]; } wf_ctx;
@@ -228,7 +281,9 @@ void spec_draw(spec_t *s, int x, int y, int h_spec, int h_wf) { spec_draw_at(s, 
 
 void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
 {
-    static trace_ctx t;
+    /* ~1.9 KB with the label glyph pointers (g[][]) added for Stations: DTCM is nearly full
+     * (99.61% per the last build), so this goes in AXI SRAM instead, same as ui.c's s_wctx. */
+    static trace_ctx t __attribute__((section(".axisram")));
     t.s = s; t.h = h_spec;
     for (int i = 0; i < SPEC_W; ++i) {
         t.top[i]  = (uint8_t)(level(s, s->avg_db[i]) * (h_spec - 1) / 255);
@@ -236,6 +291,9 @@ void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
     }
     if (s->line_id) { t.c_line = line_colour(s->line_id); t.c_fill = shade(t.c_line, 100); }
     else            { t.c_line = s->c_top;                t.c_fill = s->c_fill; }
+    t.f = &font_tiny;
+    for (int i = 0; i < s->n_lab && i < SPEC_NLAB; ++i)
+        for (int k = 0; k < SPEC_LAB_LEN; ++k) t.g[i][k] = s->lab[i].t[k] ? lab_glyph(t.f, s->lab[i].t[k]) : NULL;
     gfx_rows(x, y, SPEC_W, h_spec, row_trace, &t);
     static wf_ctx w; static int pal_ready;
     w.s = s;

@@ -19,7 +19,7 @@ test_display: test_display.c ../drivers/ili9488.c ../drivers/ft6x36.c ../ui/gfx.
 test_console: test_console.c ../ui/console.c
 	$(CC) $(CFLAGS) -I../ui $^ -o $@
 
-test_ui: test_ui.c ../ui/ui.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../drivers/touch_cal.c ../app/settings.c ../app/band_plan.c
+test_ui: test_ui.c ../ui/ui.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/stations.c ../ui/stations_gen.c ../drivers/ili9488.c ../drivers/touch_cal.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
 test_cat: test_cat.c ../app/cat.c
@@ -27,6 +27,9 @@ test_cat: test_cat.c ../app/cat.c
 
 test_band_plan: test_band_plan.c ../app/band_plan.c ../app/band_plan.h
 	$(CC) $(CFLAGS) -I../app test_band_plan.c ../app/band_plan.c -lm -o $@
+
+test_stations: test_stations.c ../ui/stations.c ../ui/stations_gen.c ../ui/stations.h
+	$(CC) $(CFLAGS) -I../ui test_stations.c ../ui/stations.c ../ui/stations_gen.c -o $@
 
 test_battery: test_battery.c ../app/battery.c ../app/battery.h
 	$(CC) $(CFLAGS) -I../app test_battery.c ../app/battery.c -o $@
