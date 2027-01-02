@@ -2,10 +2,15 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
+## 0.6.6
+
+- **Programación EiBi de onda corta** (MENU > PANTALLA > "Stations"): muestra sobre el espectro/cascada y en la franja de info el nombre de las emisoras programadas a esa hora, según la tabla EiBi (temporada B26, válida hasta el 28/3/2027). Off por defecto; "Heard" muestra solo las que tienen señal de verdad ahora mismo (se atenúa el resto); "All" muestra todo lo programado, haya señal o no.
+- **Station knob** (MENU > PANTALLA, junto a Stations): con Stations activo, cada clic del dial de sintonía salta a la siguiente emisora programada (o escuchada, con "Heard") en vez de avanzar en pasos.
+
 ## 0.6.5
 
 - **Decodificador WWV/WWVH** (menú MODE, "WWV"; consola `dec wwv`): lee el código horario de WWV/WWVH (2.5/5/10/15/20 MHz) y lo usa como fuente de sincronización del reloj UTC, igual que ya hacían FT8 o RDS.
-- **IF offset automático con el zoom de la cascada**: antes había que activarlo/desactivarlo a mano (MENU > Spectrum). Ahora se activa solo al hacer zoom (x2/x4) y se apaga solo al volver a zoom normal (x1) — la franja muerta que produce (ancho fijo en Hz) se nota mucho más a medida que el zoom achica el span visible, así que conviene solo cuando hace falta.
+- **IF offset automático con el zoom de la cascada**: antes había que activarlo/desactivarlo a mano (MENU > PANTALLA). Ahora se activa solo al hacer zoom (x2/x4) y se apaga solo al volver a zoom normal (x1) — la franja muerta que produce (ancho fijo en Hz) se nota mucho más a medida que el zoom achica el span visible, así que conviene solo cuando hace falta.
 - **El selector de decodificador (MENU > Decoder) se quedaba sin espacio**: la grilla de 6x3 (18 casillas) ya no alcanzaba para los 19 decodificadores que hay con WWV agregado, y la última fila quedaba tapada por la barra de botones. Ahora pagina (como ya hacen otros menús), y al volver a abrirlo aparece en la página del decodificador actual, no siempre en la primera.
 
 ## 0.6.4
