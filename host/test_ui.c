@@ -9,6 +9,7 @@
 #include "world_map.h"
 #include "propagation.h"
 #include "touch_cal.h"
+#include "stations.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -958,6 +959,30 @@ int main(void)
         CHECK(S.decoder == DEC_WWV, "decoder picker reopens on its own decoder's page, not always page 1");
         S.decoder = dec0;
         for (int g = 0; g < 4 && ui_in_menu(); ++g) tapxy(360, 290);   /* back to the main screen */
+    }
+    /* Stations (ui/stations.c, the EiBi schedule): off by default (an existing record loads
+     * with stn_mode/stn_jump zeroed, same as Auto level), and the knob jumps station to
+     * station only once both Stations and Station knob are on and the schedule applies
+     * (HF, clock set, not WFM). */
+    {
+        const uint8_t mode0 = S.stn_mode, jump0 = S.stn_jump, dm0 = S.mode;
+        const uint32_t f0 = S.freq_hz; const bool cs0 = ST.clock_set; const int64_t u0 = ST.utc_ms;
+        CHECK(mode0 == STN_OFF && jump0 == 0, "Stations/Station knob: off by default (a zeroed record)");
+        ST.clock_set = true; ST.utc_ms = 1798804800000LL;       /* 2027-01-01 noon UTC: within the B26 season (to 2027-03-28) */
+        S.mode = DM_AM; S.freq_hz = 9000000; S.stn_mode = STN_ALL; S.stn_jump = 0;
+        uint32_t f1 = S.freq_hz;
+        ui_encoders(1, 0);
+        CHECK(S.freq_hz != f1, "Station knob off: the tuning knob steps the frequency as usual");
+        uint32_t before = S.freq_hz;
+        const uint32_t want = stn_next(before, 1, ST.utc_ms);
+        S.stn_jump = 1;
+        ui_encoders(1, 0);
+        CHECK(want != 0 && S.freq_hz == want, "Station knob on: a click jumps to the next scheduled frequency");
+        S.stn_mode = STN_OFF;                                   /* Stations off: back to stepping even with the knob mode on */
+        before = S.freq_hz;
+        ui_encoders(1, 0);
+        CHECK(S.freq_hz != before && S.freq_hz != want, "Stations off: Station knob has no schedule to jump on, steps instead");
+        S.stn_mode = mode0; S.stn_jump = jump0; S.mode = dm0; S.freq_hz = f0; ST.clock_set = cs0; ST.utc_ms = u0;
     }
 
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");

@@ -10,6 +10,8 @@
 #define WF_ROWS    128
 #define SPEC_NPAL  12            /* waterfall palettes */
 #define SPEC_NLINE 8             /* trace colours (0 = theme) */
+#define SPEC_NLAB  16            /* station names over the trace (ui/stations.c) */
+#define SPEC_LAB_LEN 14
 
 typedef struct {
     float   avg_db[SPEC_W];
@@ -27,7 +29,11 @@ typedef struct {
     float   wf_gain_db;               /* waterfall brightness offset (stock "WTF Gain") */
     float   wf_gamma;                 /* waterfall contrast curve: level = x^gamma, 1.0 = linear ("WTF gamma" / 10) */
     /* trace panel colours (0xRRGGBB), set by the UI theme; spec_init() gives the stock look */
-    gfx_color_t c_bg, c_grid, c_fill, c_top, c_band, c_mark;
+    gfx_color_t c_bg, c_grid, c_fill, c_top, c_band, c_mark, c_lab, c_lab_dim;
+    /* Station names over the trace (ui/stations.c, ported from upstream cooee.sdr): filled in
+     * ui.c's stn_labels() before each redraw, drawn by spec_draw_at() over the trace panel. */
+    int     n_lab;
+    struct { int16_t x, col; uint8_t row, bright; char t[SPEC_LAB_LEN + 1]; } lab[SPEC_NLAB];
     /* Auto level (ported from upstream cooee.sdr, DL8LDN): when auto_on, ref_db/range_db are set
      * each row from the noise floor and the signals instead of FFT max/min, and the waterfall
      * colours follow the noise too (auto_level() in spectrum.c) instead of wf_gain_db/wf_gamma.
