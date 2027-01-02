@@ -1255,11 +1255,25 @@ static bool pocsag_start(void)
 
 static bool wwv_start(void)
 {
-    sonde_stop();
-    s_wwv = malloc(sizeof *s_wwv);
-    if (s_wwv) wwv_rx_init(s_wwv, on_wwv_time, on_wwv_text, NULL);
-    if (!s_wwv || !siq_start(false)) { sonde_stop(); return false; }
-    return true;
+    /* wwv_rx_t is ~10 KB (its per-second profile buffers), close to double the heap the
+     * next biggest decoder on this same 32 kHz tap needs (AIS, 5.4 KB) -- on a board with
+     * less free heap this alone can be the difference between fitting and not. Reclaim
+     * (today: the NR neural model) before giving up, same as FT8's narrower-passband retry. */
+    bool ok;
+    do {
+        sonde_stop();
+        s_wwv = malloc(sizeof *s_wwv);
+        if (s_wwv) wwv_rx_init(s_wwv, on_wwv_time, on_wwv_text, NULL);
+        ok = s_wwv && siq_start(false);
+    } while (!ok && mem_pressure_reclaim());
+    if (!ok) {
+        sonde_stop();
+        struct mallinfo mi = mallinfo();
+        rtt_printf("wwv: no heap: needs %lu + %lu bytes (decoder, I/Q ring); %lu in use, %lu free\n",
+                   (unsigned long)sizeof(wwv_rx_t), (unsigned long)(SIQ_RING * sizeof(sonde_iq_sample_t)),
+                   (unsigned long)mi.uordblks, (unsigned long)(mi.fordblks + heap_unclaimed()));
+    }
+    return ok;
 }
 
 static bool dmr_start(void)
