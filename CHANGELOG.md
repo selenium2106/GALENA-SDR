@@ -2,6 +2,12 @@
 
 Las versiones menores suben el último número (0.5.3, 0.5.4). Los cambios importantes suben el número del medio.
 
+## 0.6.5
+
+- **Decodificador WWV/WWVH** (menú MODE, "WWV"; consola `dec wwv`): lee el código horario de WWV/WWVH (2.5/5/10/15/20 MHz) y lo usa como fuente de sincronización del reloj UTC, igual que ya hacían FT8 o RDS.
+- **IF offset automático con el zoom de la cascada**: antes había que activarlo/desactivarlo a mano (MENU > Spectrum). Ahora se activa solo al hacer zoom (x2/x4) y se apaga solo al volver a zoom normal (x1) — la franja muerta que produce (ancho fijo en Hz) se nota mucho más a medida que el zoom achica el span visible, así que conviene solo cuando hace falta.
+- **El selector de decodificador (MENU > Decoder) se quedaba sin espacio**: la grilla de 6x3 (18 casillas) ya no alcanzaba para los 19 decodificadores que hay con WWV agregado, y la última fila quedaba tapada por la barra de botones. Ahora pagina (como ya hacen otros menús), y al volver a abrirlo aparece en la página del decodificador actual, no siempre en la primera.
+
 ## 0.6.4
 
 - **FT8/FT4 podía fallar al arrancar** ("decoder: start failed (heap)") en radios con menos margen de memoria libre, incluso sin nada más corriendo: el pasabanda completo de búsqueda (200-3000 Hz, captura de 14s) pide ~320KB y algunos radios no llegan a tenerlos libres. Ahora, si falla, reintenta con un pasabanda más angosto (300-2600 Hz, ~300KB) antes de rendirse — cubre casi todo el tráfico real de FT8/FT4.
