@@ -938,6 +938,28 @@ int main(void)
         }
         tapxy(440, 290);
     }
+    /* decoder picker (V_DEC): MODE > Decoder opens a grid, one tile per decoder. 6 cols x 3
+     * rows (18) is all that fits above the button bar; DEC_COUNT crossed that with WWV, so
+     * it now pages like the tile menus do once they outgrow their own rows/columns. */
+    {
+        const uint8_t dec0 = S.decoder;
+        tapxy(360, 290); CHECK(ui_in_menu(), "MODE opens (decoder picker tests)");
+        tapxy(8 + 2 * 94 + 40, 70 + 22 + 1 * 56 + 25);                 /* Decoder tile -> opens V_DEC */
+        tapxy(4 + 38, 70 + 26 + 21);                                   /* page 1, top-left tile: decoder 0 = OFF */
+        CHECK(S.decoder == DEC_OFF, "decoder picker, page 1 top-left tile -> OFF");
+        /* tap_dec() leaves s_view on V_DECODE (the MODE menu), not closed -- tap Decoder
+         * again directly, no need to re-open MODE first */
+        tapxy(8 + 2 * 94 + 40, 70 + 22 + 1 * 56 + 25);                 /* Decoder tile again: reopens on OFF's page (1) */
+        tapxy(480 - 58 - 2 + 10, 70 + 3 + 7);                          /* "PAGINA >" pad: page 2 */
+        tapxy(4 + 38, 70 + 26 + 21);                                   /* page 2, top-left tile: decoder 18 = WWV */
+        CHECK(S.decoder == DEC_WWV, "decoder picker, page 2 top-left tile -> WWV (past the old 18-tile limit)");
+        tapxy(8 + 2 * 94 + 40, 70 + 22 + 1 * 56 + 25);                 /* Decoder tile again: WWV is on page 2, should reopen there */
+        tapxy(4 + 38, 70 + 26 + 21);                                   /* page 2 again (no "next" tap this time), top-left -> WWV */
+        CHECK(S.decoder == DEC_WWV, "decoder picker reopens on its own decoder's page, not always page 1");
+        S.decoder = dec0;
+        for (int g = 0; g < 4 && ui_in_menu(); ++g) tapxy(360, 290);   /* back to the main screen */
+    }
+
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
     return fails;
 }
