@@ -1,0 +1,55 @@
+name: Build beta firmware
+# Dispara GitHub Actions desde docs/beta/index.html para compilar una rama cualquiera
+# y publicarla como pre-release descargable sin iniciar sesión. No reemplaza las
+# versiones oficiales (esas las sigue subiendo el mantenedor a mano, como siempre).
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Rama a compilar (tal cual aparece en GitHub)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.branch }}
+
+      - name: Arm GNU Toolchain
+        run: |
+          curl -L -o arm-gcc.tar.xz https://gitlab.arm.com/api/v4/projects/10698/packages/generic/gnu-toolchain/15.3.rel1/arm-gnu-toolchain-15.3.rel1-x86_64-arm-none-eabi.tar.xz
+          tar -xJf arm-gcc.tar.xz
+          echo "$PWD/arm-gnu-toolchain-15.3.rel1-x86_64-arm-none-eabi/bin" >> "$GITHUB_PATH"
+
+      - name: Host tests (DSP, decoders, drivers vs. stock golden vectors)
+        run: make -C host test
+
+      - name: Build firmware
+        run: make
+
+      - name: Smoke test (Unicorn, best-effort)
+        continue-on-error: true
+        run: |
+          pip install unicorn
+          make smoke
+
+      - name: Package and publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          SAFE_BRANCH=$(echo "${{ github.event.inputs.branch }}" | tr -c 'A-Za-z0-9._-' '-')
+          SHA=$(git rev-parse --short HEAD)
+          BIN="GALENA-SDR_beta_${SAFE_BRANCH}.bin"
+          cp build/malahit.bin "$BIN"
+          TAG="beta-${SAFE_BRANCH}"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" "$BIN" \
+            --prerelease \
+            --title "Beta: ${{ github.event.inputs.branch }} ($SHA)" \
+            --notes "Compilado automáticamente desde la rama \`${{ github.event.inputs.branch }}\` (commit $SHA) vía docs/beta. **No es una versión oficial** — solo para pruebas; puede tener errores o quedar desactualizada en cualquier momento."

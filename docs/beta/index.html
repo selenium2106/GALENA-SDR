@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GALENA SDR - Compilar Beta</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#101418;color:#e6edf3}
+  header{padding:12px 16px;background:#1b222b}
+  h1{font-size:16px;margin:0}
+  main{max-width:640px;margin:0 auto;padding:16px}
+  label{display:block;font-size:13px;color:#8b949e;margin:16px 0 4px}
+  input{width:100%;box-sizing:border-box;background:#0d1117;color:#e6edf3;border:1px solid #30363d;
+        border-radius:6px;padding:8px;font:13px ui-monospace,Consolas,monospace}
+  button{background:#2f6feb;color:#fff;border:0;border-radius:6px;padding:10px 16px;font-size:14px;
+         cursor:pointer;margin-top:16px}
+  button.sec{background:#30363d}
+  button:disabled{opacity:.4;cursor:default}
+  #log{margin-top:16px;padding:10px 12px;background:#0d1117;border:1px solid #30363d;border-radius:6px;
+       font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;min-height:1.5em}
+  a{color:#58a6ff}
+  .aviso{margin-top:8px;font-size:12px;color:#f0883e}
+  .fila{display:flex;gap:8px;align-items:center;margin-top:16px}
+  .fila button{margin-top:0}
+</style>
+</head>
+<body>
+<header><h1>GALENA SDR &middot; compilar Beta</h1></header>
+<main>
+<pre id="intro" style="font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#8b949e">Compila cualquier rama del repositorio en GitHub Actions y la publica como versión
+"pre-release" (no oficial) para bajarla sin iniciar sesión. Pensada para probar un PR
+o una rama antes de fusionarla — las versiones oficiales las sigue publicando
+selenium2106 a mano, como siempre.
+
+Hace falta un token de acceso personal de GitHub (Settings &gt; Developer settings &gt;
+Personal access tokens) con permiso para disparar y leer Actions en este repositorio
+(classic: alcance "repo"; fine-grained: Actions + Contents en read/write sobre
+selenium2106/GALENA-SDR). El token solo se guarda en este navegador (localStorage) y
+se usa para hablar directo con la API de GitHub — no pasa por ningún otro servidor.</pre>
+
+<label for="token">Token de GitHub</label>
+<input id="token" type="password" placeholder="ghp_... o github_pat_...">
+<div class="fila">
+  <label style="margin:0;display:flex;align-items:center;gap:6px;font-size:12px">
+    <input id="recordar" type="checkbox" style="width:auto" checked> recordar en este navegador
+  </label>
+  <button id="olvidar" class="sec" style="margin-left:auto">Olvidar token</button>
+</div>
+
+<label for="rama">Rama a compilar</label>
+<input id="rama" placeholder="por ejemplo: lang-selector">
+
+<button id="compilar">Compilar Beta</button>
+<div id="log"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const OWNER="selenium2106", REPO="GALENA-SDR", WORKFLOW="beta-build.yml";
+const API=`https://api.github.com/repos/${OWNER}/${REPO}`;
+
+const guardado=localStorage.getItem("galena_beta_token");
+if(guardado) $("token").value=guardado;
+
+$("token").addEventListener("input",()=>{
+  if($("recordar").checked) localStorage.setItem("galena_beta_token",$("token").value);
+});
+$("recordar").addEventListener("change",()=>{
+  if($("recordar").checked) localStorage.setItem("galena_beta_token",$("token").value);
+  else localStorage.removeItem("galena_beta_token");
+});
+$("olvidar").addEventListener("click",()=>{
+  localStorage.removeItem("galena_beta_token"); $("token").value="";
+  log("Token olvidado.");
+});
+
+function log(s){ $("log").textContent+=(($("log").textContent?"\n":"")+s); }
+function limpiarLog(){ $("log").textContent=""; }
+const dormir=ms=>new Promise(r=>setTimeout(r,ms));
+
+async function gh(path,opts={}){
+  const r=await fetch(API+path,{
+    ...opts,
+    headers:{
+      "Authorization":"Bearer "+$("token").value.trim(),
+      "Accept":"application/vnd.github+json",
+      "X-GitHub-Api-Version":"2022-11-28",
+      ...(opts.body?{"Content-Type":"application/json"}:{}),
+      ...(opts.headers||{})
+    }
+  });
+  if(!r.ok) throw new Error(`GitHub API ${r.status}: ${(await r.text()).slice(0,300)}`);
+  return r.status===204?null:r.json();
+}
+
+$("compilar").addEventListener("click",async()=>{
+  const token=$("token").value.trim(), rama=$("rama").value.trim();
+  if(!token){ log("Falta el token de GitHub."); return; }
+  if(!rama){ log("Falta el nombre de la rama."); return; }
+  $("compilar").disabled=true;
+  limpiarLog();
+  try{
+    log(`Disparando la compilación de "${rama}"...`);
+    const antes=new Date(Date.now()-10000).toISOString();   // margen por reloj/latencia
+    await gh(`/actions/workflows/${WORKFLOW}/dispatches`,{
+      method:"POST", body:JSON.stringify({ref:"main",inputs:{branch:rama}})
+    });
+
+    // la API de "dispatches" no devuelve el run creado: hay que buscarlo en la lista
+    log("Buscando la ejecución recién creada...");
+    let run=null;
+    for(let i=0;i<15 && !run;i++){
+      await dormir(2000);
+      const lista=await gh(`/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=10`);
+      run=(lista.workflow_runs||[]).find(r=>r.created_at>=antes);
+    }
+    if(!run){ log("No encontré la ejecución — revisá la pestaña Actions del repositorio a mano."); return; }
+    log(`Ejecución encontrada: ${run.html_url}`);
+
+    let estado=run.status;
+    while(estado!=="completed"){
+      await dormir(6000);
+      const r2=await gh(`/actions/runs/${run.id}`);
+      estado=r2.status; run=r2;
+      log(`Estado: ${estado}...`);
+    }
+
+    if(run.conclusion==="success"){
+      const safe=rama.replace(/[^A-Za-z0-9._-]/g,"-");
+      log(`Listo. Descarga: https://github.com/${OWNER}/${REPO}/releases/tag/beta-${safe}`);
+    } else {
+      log(`La compilación terminó en "${run.conclusion}". Revisá el log: ${run.html_url}`);
+    }
+  }catch(e){
+    log("Error: "+e.message);
+  }finally{
+    $("compilar").disabled=false;
+  }
+});
+</script>
+</body>
+</html>
