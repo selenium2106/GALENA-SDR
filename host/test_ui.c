@@ -610,8 +610,8 @@ int main(void)
 
     /* spectrum trace: a tap tunes to the tapped signal; waterfall: a tap zooms; the scale strip does nothing */
     {
-        const uint8_t dec0 = S.decoder, zoom0 = S.zoom, step0 = S.step_i; const uint32_t f_save = S.freq_hz;
-        S.decoder = DEC_OFF; S.zoom = 1; S.step_i = 2;                   /* no decode lines: spectrum y 88..168, scale 169..182, waterfall 183..263 */
+        const uint8_t dec0 = S.decoder, zoom0 = S.zoom, step0 = S.step_i, ifs0 = S.if_shift_on; const uint32_t f_save = S.freq_hz;
+        S.decoder = DEC_OFF; S.zoom = 1; S.step_i = 2; S.if_shift_on = 0;  /* no decode lines: spectrum y 88..168, scale 169..182, waterfall 183..263 */
         S.freq_hz = 7100000; ST.centre_hz = 7100000; ST.hz_per_col = 100.0f;
         ui_full_redraw();
         tapxy(340, 120);
@@ -624,6 +624,11 @@ int main(void)
         CHECK(S.freq_hz == f1 && S.zoom == 1, "tap on the scale strip does nothing");
         tapxy(340, 220);
         CHECK(S.zoom == 2 && S.freq_hz == f1, "tap on the waterfall zooms, does not tune");
+        CHECK(S.if_shift_on == 1, "zooming in turns IF offset on (its black strip is a sliver at 1x, a big chunk zoomed in)");
+        tapxy(340, 220);
+        CHECK(S.zoom == 4 && S.if_shift_on == 1, "still zoomed in (2x -> 4x): IF offset stays on");
+        tapxy(340, 220);
+        CHECK(S.zoom == 1 && S.if_shift_on == 0, "back to 1x (4x -> 1x): IF offset turns back off");
         /* the frequency scale follows the dial (labels are redrawn when the centre moves) */
         S.zoom = 1; ui_full_redraw();
         unsigned scale0 = rect_sum(0, 169, 480, 14);
@@ -632,7 +637,7 @@ int main(void)
         unsigned scale1 = rect_sum(0, 169, 480, 14);
         ui_draw();
         CHECK(rect_sum(0, 169, 480, 14) == scale1, "frequency scale stable while the dial is still");
-        S.decoder = dec0; S.zoom = zoom0; S.step_i = step0; S.freq_hz = f_save; ST.centre_hz = 7095300; ST.hz_per_col = 160000.0f / 480 / 2;
+        S.decoder = dec0; S.zoom = zoom0; S.step_i = step0; S.if_shift_on = ifs0; S.freq_hz = f_save; ST.centre_hz = 7095300; ST.hz_per_col = 160000.0f / 480 / 2;
         ui_full_redraw();
     }
     /* RDS window: a tile of the MODE menu, enabled only in the FM broadcast band (87.5..108 MHz) */

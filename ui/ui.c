@@ -2880,7 +2880,16 @@ static ui_action_t tap(int x, int y)
         }
         else if (rtty_layout()) { }                                      /* RTTY scope: audio, not RF: nothing to tune by touch */
         else if (y >= ys && y < ysc) tune_to_column(x);                  /* spectrum trace: tune to the tapped signal */
-        else if (y >= yw && y < yd) { S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2); s_content_dirty = true; }   /* waterfall: zoom */
+        else if (y >= yw && y < yd) {                                     /* waterfall: zoom */
+            S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2);
+            /* IF offset's black strip (if_shift_khz, fixed in Hz) is a sliver of the wide
+             * zoom-1 view but a big, obvious chunk of a zoomed-in one -- so instead of
+             * making the user remember to flip it, zooming in turns it on and zooming back
+             * out to 1x turns it off, same as a manual edit of FFT max/min silently turns
+             * Auto level off. */
+            S->if_shift_on = S->zoom > 1;
+            s_content_dirty = true;
+        }
         return a; }
     case V_BAND: {
         if (s_band_page >= NMEMPAGES) return tap_prop(x, y);
